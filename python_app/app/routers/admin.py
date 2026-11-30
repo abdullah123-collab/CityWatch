@@ -55,7 +55,7 @@ def _set_session(response, user: dict) -> None:
         max_age=settings.session_max_age_seconds,
         httponly=True,
         samesite="lax",
-        secure=settings.environment == "production",
+        secure=settings.environment.lower() not in {"development", "test"},
     )
 
 
@@ -144,15 +144,11 @@ async def admin_login_submit(
 @router.post("/logout")
 async def admin_logout(request: Request):
     response = RedirectResponse("/admin/login", status_code=303)
-    response.delete_cookie(key=settings.session_cookie_name)
+    response.delete_cookie(
+        key=settings.session_cookie_name,
+        secure=settings.environment.lower() not in {"development", "test"},
+    )
     return response
-
-@router.get("/logout")
-async def admin_logout_get(request: Request):
-    response = RedirectResponse("/admin/login", status_code=303)
-    response.delete_cookie(key=settings.session_cookie_name)
-    return response
-
 
 # ── Dashboard ──────────────────────────────────────────────────────────────────
 
@@ -170,7 +166,7 @@ async def admin_dashboard(request: Request):
             data = ar.get_admin_dashboard()
         except Exception as exc:
             logger.error("Admin dashboard error: %s", exc)
-            db_error = str(exc)
+            db_error = "Database unavailable. Please try again later."
 
     return templates.TemplateResponse(
         "admin/dashboard.html",
@@ -218,7 +214,10 @@ async def admin_complaints(
             )
         except Exception as exc:
             logger.error("Admin complaints error: %s", exc)
-            db_error = str(exc)
+            db_error = "Database unavailable. Please try again later."
+    elif getattr(settings, "demo_mode", True):
+        from app.core.demo_accounts import get_demo_departments
+        departments = get_demo_departments()
 
     return templates.TemplateResponse(
         "admin/complaints.html",
@@ -270,7 +269,7 @@ async def admin_complaint_detail(request: Request, complaint_id: int):
     except Exception as exc:
         logger.error("Admin complaint detail error: %s", exc)
         return RedirectResponse(
-            f"/admin/complaints?error={quote(str(exc))}", status_code=303
+            f"/admin/complaints?error={quote('The complaint could not be loaded.')}", status_code=303
         )
 
     return templates.TemplateResponse(
@@ -320,7 +319,7 @@ async def assign_complaint(
         )
     except (ValueError, Exception) as exc:
         return RedirectResponse(
-            f"/admin/complaints/{complaint_id}?error={quote(str(exc))}",
+            f"/admin/complaints/{complaint_id}?error={quote('The complaint could not be updated.')}",
             status_code=303,
         )
 
@@ -344,7 +343,10 @@ async def admin_staff(request: Request):
             departments = ar.get_all_departments()
         except Exception as exc:
             logger.error("Admin staff list error: %s", exc)
-            db_error = str(exc)
+            db_error = "Database unavailable. Please try again later."
+    elif getattr(settings, "demo_mode", True):
+        from app.core.demo_accounts import get_demo_departments
+        departments = get_demo_departments()
 
     return templates.TemplateResponse(
         "admin/staff.html",
@@ -400,7 +402,7 @@ async def admin_create_staff(
         )
     except Exception as exc:
         return RedirectResponse(
-            f"/admin/staff?error={quote(str(exc))}",
+            f"/admin/staff?error={quote('The staff account could not be created.')}",
             status_code=303,
         )
 
@@ -432,7 +434,7 @@ async def admin_toggle_staff_status(
         )
     except Exception as exc:
         return RedirectResponse(
-            f"/admin/staff?error={quote(str(exc))}",
+            f"/admin/staff?error={quote('The staff account could not be updated.')}",
             status_code=303,
         )
 
@@ -454,7 +456,7 @@ async def admin_citizens(request: Request):
             citizens = ar.get_all_citizens()
         except Exception as exc:
             logger.error("Admin citizens error: %s", exc)
-            db_error = str(exc)
+            db_error = "Database unavailable. Please try again later."
 
     return templates.TemplateResponse(
         "admin/citizens.html",
@@ -485,7 +487,10 @@ async def admin_departments(request: Request):
             departments = ar.get_all_departments()
         except Exception as exc:
             logger.error("Admin departments error: %s", exc)
-            db_error = str(exc)
+            db_error = "Database unavailable. Please try again later."
+    elif getattr(settings, "demo_mode", True):
+        from app.core.demo_accounts import get_demo_departments
+        departments = get_demo_departments()
 
     return templates.TemplateResponse(
         "admin/departments.html",
@@ -536,7 +541,7 @@ async def admin_create_department(
         )
     except Exception as exc:
         return RedirectResponse(
-            f"/admin/departments?error={quote(str(exc))}",
+            f"/admin/departments?error={quote('The department could not be created.')}",
             status_code=303,
         )
 
@@ -558,7 +563,7 @@ async def admin_feedback(request: Request):
             feedback = ar.get_all_feedback()
         except Exception as exc:
             logger.error("Admin feedback error: %s", exc)
-            db_error = str(exc)
+            db_error = "Database unavailable. Please try again later."
 
     return templates.TemplateResponse(
         "admin/feedback.html",
@@ -589,7 +594,7 @@ async def admin_audit_logs(request: Request):
             logs = ar.get_audit_logs()
         except Exception as exc:
             logger.error("Admin audit logs error: %s", exc)
-            db_error = str(exc)
+            db_error = "Database unavailable. Please try again later."
 
     return templates.TemplateResponse(
         "admin/audit_logs.html",

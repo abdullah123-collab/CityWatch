@@ -29,6 +29,7 @@
         <a href="/admin/feedback" class="nav-link {% if 'feedback' in request.url.path %}active{% endif %}">Feedback</a>
         <a href="/admin/audit-logs" class="nav-link {% if 'audit' in request.url.path %}active{% endif %}">Audit Logs</a>
         <form method="post" action="/admin/logout" style="display:inline">
+          <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
           <button type="submit" class="btn btn-outline-white btn-sm">Sign Out</button>
         </form>
       </div>

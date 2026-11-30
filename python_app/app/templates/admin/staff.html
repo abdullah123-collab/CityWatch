@@ -82,6 +82,7 @@
             </td>
             <td>
               <form method="post" action="/admin/staff/{{ s.staff_id }}/status" style="display: inline;">
+                <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
                 {% if s.is_active == 1 or s.is_active == True %}
                 <input type="hidden" name="is_active" value="0" />
                 <button type="submit" class="btn btn-outline btn-sm" style="color: var(--danger); border-color: var(--danger);">
@@ -117,6 +118,7 @@
     </p>
 
     <form method="post" action="/admin/staff">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px;">
         <div class="form-group" style="margin-bottom: 0;">
           <label class="form-label">Full Name *</label>

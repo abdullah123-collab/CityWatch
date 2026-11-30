@@ -93,6 +93,7 @@
     </p>
 
     <form method="post" action="/admin/departments">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px;">
         <div class="form-group" style="margin-bottom: 0;">
           <label class="form-label">Department Name *</label>
