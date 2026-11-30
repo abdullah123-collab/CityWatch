@@ -25,6 +25,19 @@ logger = logging.getLogger(__name__)
 _serializer: URLSafeTimedSerializer | None = None
 
 
+def csrf_token_from_request(request: Request) -> str | None:
+    """Return the request's CSRF token from the non-HttpOnly CSRF cookie."""
+    return request.cookies.get(settings.csrf_cookie_name)
+
+
+def csrf_token_is_valid(request: Request, submitted_token: str | None) -> bool:
+    """Compare a submitted form token with the CSRF cookie in constant time."""
+    cookie_token = csrf_token_from_request(request)
+    if not cookie_token or not submitted_token:
+        return False
+    return secrets.compare_digest(cookie_token, submitted_token)
+
+
 def _get_serializer() -> URLSafeTimedSerializer:
     global _serializer
     if _serializer is None:

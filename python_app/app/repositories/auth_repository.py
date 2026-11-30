@@ -62,6 +62,19 @@ def _write_audit(op: str, table: str, record_id: int | None, msg: str, actor: st
 
 # ── Citizen auth ───────────────────────────────────────────────────────────────
 
+def is_email_registered(email: str) -> bool:
+    """
+    Check if an email address is already registered in dbo.Citizen.
+    Returns True if registered, False otherwise.
+    """
+    clean_email = email.strip().lower()
+    row = db.fetchone(
+        "SELECT TOP 1 citizen_id FROM dbo.Citizen WHERE LOWER(email) = ?",
+        (clean_email,),
+    )
+    return row is not None
+
+
 def register_citizen(
     full_name: str,
     email: str,
@@ -74,6 +87,15 @@ def register_citizen(
     Mirrors authService.registerCitizen.
     Returns the public user dict (no password hash).
     """
+    clean_email = email.strip().lower()
+    clean_name = full_name.strip()
+    clean_phone = phone.strip()
+    clean_address = address.strip() if address else None
+
+    # Enforce email uniqueness check before insertion
+    if is_email_registered(clean_email):
+        raise ValueError("This email is already registered. Please use another email or log in.")
+
     pw_hash = hash_password(password)
 
     with db.transaction() as cur:
@@ -84,7 +106,7 @@ def register_citizen(
             OUTPUT INSERTED.citizen_id
             VALUES (?, ?, ?, ?)
             """,
-            (full_name, email, phone, address),
+            (clean_name, clean_email, clean_phone, clean_address),
         )
         row = cur.fetchone()
         citizen_id = row[0]
@@ -101,14 +123,15 @@ def register_citizen(
         row = cur.fetchone()
         account_id = row[0]
 
-    _write_audit("REGISTER", "Citizen", citizen_id, f"Citizen registered: {email}")
+    _write_audit("REGISTER", "Citizen", citizen_id, f"Citizen registered: {clean_email}")
 
     return {
+        "account_id": account_id,
         "citizen_id": citizen_id,
-        "full_name": full_name,
-        "email": email,
-        "phone": phone,
-        "address": address,
+        "full_name": clean_name,
+        "email": clean_email,
+        "phone": clean_phone,
+        "address": clean_address,
         "role_name": "Citizen",
         "account_type": "Citizen",
     }

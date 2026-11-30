@@ -120,7 +120,18 @@ def test_logout_clears_session_cookie():
     cookie = create_session_cookie(citizen_user)
     client.cookies.set(settings.session_cookie_name, cookie)
 
-    response = client.post("/logout")
+    page = client.get("/")
+    csrf_token = client.cookies.get(settings.csrf_cookie_name)
+    response = client.post("/logout", data={"csrf_token": csrf_token})
     assert response.status_code == 303
     assert response.headers["location"].startswith("/login")
     assert settings.session_cookie_name in response.headers.get("set-cookie", "")
+
+
+def test_cookie_authenticated_post_requires_csrf():
+    citizen_user = {"account_id": 10, "role_name": "Citizen", "citizen_id": 5}
+    client.cookies.set(settings.session_cookie_name, create_session_cookie(citizen_user))
+
+    response = client.post("/logout")
+
+    assert response.status_code == 403
