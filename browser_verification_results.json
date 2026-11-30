@@ -1,0 +1,222 @@
+{
+  "total": 43,
+  "passed": 43,
+  "failed": 0,
+  "steps": [
+    {
+      "name": "Safety Gate Verification",
+      "status": "PASS",
+      "detail": "DB_ENABLED=false, db_application_identity_verified=false"
+    },
+    {
+      "name": "Server Startup",
+      "status": "PASS",
+      "detail": "FastAPI listening on 127.0.0.1:8000, database=disabled_pending_approval"
+    },
+    {
+      "name": "Citizen Landing Page",
+      "status": "PASS",
+      "detail": "Title: Home \u2014 Municipal Civic Grievance System"
+    },
+    {
+      "name": "Registration Validation (Password Mismatch)",
+      "status": "PASS",
+      "detail": "\u26a0\ufe0f Passwords do not match."
+    },
+    {
+      "name": "Registration Validation (Short Password)",
+      "status": "PASS",
+      "detail": "\u26a0\ufe0f Password must be at least 8 characters."
+    },
+    {
+      "name": "Registration Validation (Invalid Phone)",
+      "status": "PASS",
+      "detail": "\u26a0\ufe0f Please enter a valid phone number (7\u201320 digits)."
+    },
+    {
+      "name": "Registration Offline Rejection",
+      "status": "PASS",
+      "detail": "\u26a0\ufe0f Database not yet connected. Registration requires SQL Server access."
+    },
+    {
+      "name": "Citizen Login (Wrong Password)",
+      "status": "PASS",
+      "detail": "\u26a0\ufe0f Invalid email or password."
+    },
+    {
+      "name": "Citizen Login (Valid Demo)",
+      "status": "PASS",
+      "detail": "Redirected to: http://127.0.0.1:8000/dashboard"
+    },
+    {
+      "name": "Citizen Dashboard Verification",
+      "status": "PASS",
+      "detail": "Rendered name, zero stats, and honest offline banner"
+    },
+    {
+      "name": "Citizen Navigation (Complaints History)",
+      "status": "PASS",
+      "detail": "Rendered history with offline banner"
+    },
+    {
+      "name": "Citizen Navigation (Profile)",
+      "status": "PASS",
+      "detail": "Rendered profile details with demo account badge"
+    },
+    {
+      "name": "Citizen Complaint Form Render",
+      "status": "PASS",
+      "detail": "Form rendered with 4 departments available"
+    },
+    {
+      "name": "Citizen Complaint Creation Offline Rejection",
+      "status": "PASS",
+      "detail": "\u26a0\ufe0f Database not yet connected. Cannot submit complaints."
+    },
+    {
+      "name": "Authenticated Attachment Access",
+      "status": "PASS",
+      "detail": "Status: 503 (Database not connected)"
+    },
+    {
+      "name": "Unauthenticated Attachment Protection",
+      "status": "PASS",
+      "detail": "Status: 303 (Redirects to /login)"
+    },
+    {
+      "name": "Public Upload Static Mounting Disabled",
+      "status": "PASS",
+      "detail": "Status: 404 (Not exposed)"
+    },
+    {
+      "name": "CSRF Protection Enforcement",
+      "status": "PASS",
+      "detail": "Status: 403 (Rejected forged POST)"
+    },
+    {
+      "name": "Citizen Logout Action",
+      "status": "PASS",
+      "detail": "Redirected to: http://127.0.0.1:8000/login?success=Signed+out+successfully."
+    },
+    {
+      "name": "Citizen Post-Logout Protection",
+      "status": "PASS",
+      "detail": "Protected route redirected to: http://127.0.0.1:8000/login"
+    },
+    {
+      "name": "Staff Login Page Render",
+      "status": "PASS",
+      "detail": "Rendered staff login form and demo accounts guide"
+    },
+    {
+      "name": "Staff Cross-Department Rejection",
+      "status": "PASS",
+      "detail": "\u26a0\ufe0f Invalid credentials or department selection."
+    },
+    {
+      "name": "Staff Wrong Password Rejection",
+      "status": "PASS",
+      "detail": "\u26a0\ufe0f Invalid credentials or department selection."
+    },
+    {
+      "name": "Staff Valid Login",
+      "status": "PASS",
+      "detail": "Redirected to: http://127.0.0.1:8000/staff/dashboard"
+    },
+    {
+      "name": "Staff Dashboard Verification",
+      "status": "PASS",
+      "detail": "Rendered officer name, department badge, and offline banner"
+    },
+    {
+      "name": "Staff Navigation (Assigned Cases)",
+      "status": "PASS",
+      "detail": "Rendered assigned cases view with offline banner"
+    },
+    {
+      "name": "Staff Navigation (Profile)",
+      "status": "PASS",
+      "detail": "Rendered staff designation and official credentials"
+    },
+    {
+      "name": "Staff Action Offline Rejection",
+      "status": "PASS",
+      "detail": "Rejection confirmed"
+    },
+    {
+      "name": "Staff Logout Action",
+      "status": "PASS",
+      "detail": "Redirected to: http://127.0.0.1:8000/staff/login"
+    },
+    {
+      "name": "Staff Post-Logout Protection",
+      "status": "PASS",
+      "detail": "Protected route redirected to: http://127.0.0.1:8000/staff/login"
+    },
+    {
+      "name": "Admin Login Page Render",
+      "status": "PASS",
+      "detail": "Rendered admin command center sign-in form"
+    },
+    {
+      "name": "Admin Wrong Password Rejection",
+      "status": "PASS",
+      "detail": "\u26a0\ufe0f Invalid credentials."
+    },
+    {
+      "name": "Admin Valid Login",
+      "status": "PASS",
+      "detail": "Redirected to: http://127.0.0.1:8000/admin/dashboard"
+    },
+    {
+      "name": "Admin Dashboard Verification",
+      "status": "PASS",
+      "detail": "Rendered executive oversight metrics and offline banner"
+    },
+    {
+      "name": "Admin Navigation (Complaints)",
+      "status": "PASS",
+      "detail": "Verified complaints view with offline banner"
+    },
+    {
+      "name": "Admin Navigation (Staff Directory)",
+      "status": "PASS",
+      "detail": "Verified staff view with offline banner"
+    },
+    {
+      "name": "Admin Navigation (Citizens Directory)",
+      "status": "PASS",
+      "detail": "Verified citizen directory with offline banner"
+    },
+    {
+      "name": "Admin Navigation (Departments)",
+      "status": "PASS",
+      "detail": "Verified departments view with demo departments"
+    },
+    {
+      "name": "Admin Navigation (Feedback)",
+      "status": "PASS",
+      "detail": "Verified feedback view with offline banner"
+    },
+    {
+      "name": "Admin Navigation (Audit Logs)",
+      "status": "PASS",
+      "detail": "Verified audit log view with offline banner"
+    },
+    {
+      "name": "Admin Action Offline Rejection",
+      "status": "PASS",
+      "detail": "Rejection confirmed"
+    },
+    {
+      "name": "Admin Logout Action",
+      "status": "PASS",
+      "detail": "Redirected to: http://127.0.0.1:8000/admin/login"
+    },
+    {
+      "name": "Admin Post-Logout Protection",
+      "status": "PASS",
+      "detail": "Protected route redirected to: http://127.0.0.1:8000/admin/login"
+    }
+  ]
+}

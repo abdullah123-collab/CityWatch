@@ -248,7 +248,8 @@ python_app/tests/test_staff_and_admin_auth.py ...................        [100%]
 
 ## ⚙️ Environment Configuration
 
-Configuration is managed via `.env` (configured for live Microsoft SQL Server connectivity):
+Configuration is managed via `.env`. The checked-in example is safe offline
+configuration; the local `.env` is never committed.
 
 ```env
 # Server
@@ -260,20 +261,37 @@ DEBUG=true
 # Session Security
 SECRET_KEY=change-this-secret-key-to-a-random-32-char-string-in-production
 
-# Offline Development & Demo Mode (Set false for live DB operations)
-DEMO_MODE=false
+# Offline Development & Demo Mode
+DEMO_MODE=true
 
 # Database Settings (Microsoft SQL Server)
-DB_ENABLED=true
+DB_ENABLED=false
+CITYWATCH_DB_APPLICATION_IDENTITY_VERIFIED=false
 DB_SERVER=.\SQLEXPRESS
 DB_DATABASE=CityWatch
 DB_AUTH=windows
 DB_ODBC_DRIVER=ODBC Driver 18 for SQL Server
-DB_TRUST_SERVER_CERTIFICATE=true
+DB_TRUST_SERVER_CERTIFICATE=false
 DB_ENCRYPT=true
 ```
 
-> **Live Database Status:** `DB_ENABLED=true` connects directly to the local Microsoft SQL Server `CityWatch` database instance via Windows Authentication. All panels (Citizen, Staff, Admin) persist and query real database records in `dbo.Citizen`, `dbo.Staff`, `dbo.Department`, `dbo.Complaint`, `dbo.Location`, `dbo.Feedback`, and `dbo.Audit_Log`. If SQL Server is stopped or offline, setting `DB_ENABLED=false` safely falls back to local demo mode.
+> **Current demo status:** SQL Server access remains disabled. The application
+> uses clearly labelled offline demo accounts and does not persist demo
+> records. Enabling SQL requires both `DB_ENABLED=true` and
+> `CITYWATCH_DB_APPLICATION_IDENTITY_VERIFIED=true`, plus the independent
+> identity, permission, target, backup, and read-only probe approvals documented
+> in the SQL integration status. No migration or permission change is performed
+> by the application.
+
+### Public-demo security status
+
+Implemented offline safeguards include signed session cookies with production
+secret validation, CSRF protection for cookie-authenticated state changes,
+authorized attachment delivery, private upload storage, file size/signature
+validation, orphan cleanup after failed complaint persistence, and generic
+public error messages. These safeguards are covered by the offline regression
+suite. Cloudflare Tunnel setup and public exposure are intentionally not
+implemented or started.
 
 ---
 
