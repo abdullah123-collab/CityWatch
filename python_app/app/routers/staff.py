@@ -41,7 +41,7 @@ def _set_session(response, user: dict) -> None:
         max_age=settings.session_max_age_seconds,
         httponly=True,
         samesite="lax",
-        secure=settings.environment == "production",
+        secure=settings.environment.lower() not in {"development", "test"},
     )
 
 
@@ -157,15 +157,11 @@ async def staff_login_submit(
 @router.post("/logout")
 async def staff_logout(request: Request):
     response = RedirectResponse("/staff/login", status_code=303)
-    response.delete_cookie(key=settings.session_cookie_name)
+    response.delete_cookie(
+        key=settings.session_cookie_name,
+        secure=settings.environment.lower() not in {"development", "test"},
+    )
     return response
-
-@router.get("/logout")
-async def staff_logout_get(request: Request):
-    response = RedirectResponse("/staff/login", status_code=303)
-    response.delete_cookie(key=settings.session_cookie_name)
-    return response
-
 
 # ── Dashboard ──────────────────────────────────────────────────────────────────
 
@@ -195,7 +191,7 @@ async def staff_dashboard(
             )
         except Exception as exc:
             logger.error("Staff dashboard error: %s", exc)
-            db_error = str(exc)
+            db_error = "Database unavailable. Please try again later."
 
     return templates.TemplateResponse(
         "staff/dashboard.html",
@@ -238,7 +234,7 @@ async def staff_complaints(
             )
         except Exception as exc:
             logger.error("Staff complaints list error: %s", exc)
-            db_error = str(exc)
+            db_error = "Database unavailable. Please try again later."
 
     return templates.TemplateResponse(
         "staff/complaint_list.html",
@@ -280,11 +276,11 @@ async def staff_complaint_detail(request: Request, complaint_id: int):
         data = cr.get_complaint_details(complaint_id, user)
     except PermissionError as exc:
         return RedirectResponse(
-            f"/staff/dashboard?error={quote(str(exc))}", status_code=303
+            f"/staff/dashboard?error={quote('The complaint could not be loaded.')}", status_code=303
         )
     except ValueError as exc:
         return RedirectResponse(
-            f"/staff/dashboard?error={quote(str(exc))}", status_code=303
+            f"/staff/dashboard?error={quote('The complaint could not be loaded.')}", status_code=303
         )
     except Exception as exc:
         logger.error("Staff complaint detail error: %s", exc)
@@ -342,7 +338,7 @@ async def update_status(
         )
     except (ValueError, PermissionError) as exc:
         return RedirectResponse(
-            f"/staff/complaints/{complaint_id}?error={quote(str(exc))}",
+            f"/staff/complaints/{complaint_id}?error={quote('The complaint could not be updated.')}",
             status_code=303,
         )
     except Exception as exc:

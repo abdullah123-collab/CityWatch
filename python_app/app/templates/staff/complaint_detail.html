@@ -154,6 +154,7 @@
     </p>
 
     <form method="post" action="/staff/complaints/{{ complaint.complaint_id }}/status">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
       <div class="form-group" style="margin-bottom: 16px;">
         <label class="form-label">New Status *</label>
         <select name="new_status" class="form-control" style="max-width: 380px;" required>
