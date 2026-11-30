@@ -27,6 +27,7 @@
       {% endif %}
 
       <form method="post" action="/register">
+        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
 
         <!-- Full Name -->
         <div class="form-group">
@@ -37,6 +38,7 @@
             name="full_name"
             class="form-control"
             placeholder="e.g. Ahmed Hassan"
+            value="{{ form_data.get('full_name', '') }}"
             required
             autocomplete="name"
           />
@@ -52,6 +54,7 @@
               name="email"
               class="form-control"
               placeholder="your@email.com"
+              value="{{ form_data.get('email', '') }}"
               required
               autocomplete="email"
             />
@@ -64,6 +67,7 @@
               name="phone"
               class="form-control"
               placeholder="e.g. 03001234567"
+              value="{{ form_data.get('phone', '') }}"
               required
               autocomplete="tel"
             />
@@ -79,6 +83,7 @@
             name="address"
             class="form-control"
             placeholder="e.g. House 5, Street 3, Sector G-9, Islamabad"
+            value="{{ form_data.get('address', '') }}"
             autocomplete="street-address"
           />
         </div>

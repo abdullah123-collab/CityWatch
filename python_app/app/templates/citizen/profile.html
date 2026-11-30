@@ -49,6 +49,7 @@
         ← Back to Dashboard
       </a>
       <form method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
         <button type="submit" class="btn btn-outline btn-sm" style="color: var(--danger); border-color: var(--danger);">
           Sign Out of CityWatch
         </button>

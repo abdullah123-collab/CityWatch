@@ -163,6 +163,7 @@
       This issue has been marked as resolved by municipal officers. Please rate your satisfaction with the resolution.
     </p>
     <form method="post" action="/complaints/{{ complaint.complaint_id }}/feedback">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
       <div class="form-group" style="margin-bottom: 14px;">
         <label class="form-label">Satisfaction Rating</label>
         <select name="rating" class="form-control" style="max-width: 240px;" required>

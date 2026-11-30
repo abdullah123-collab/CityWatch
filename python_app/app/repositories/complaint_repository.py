@@ -299,14 +299,23 @@ def add_feedback(complaint_id: int, citizen_id: int, rating: int, comments: str 
     return {"feedback_id": feedback_id, "rating": rating}
 
 
-def get_attachment_meta(complaint_id: int, attachment_id: int) -> dict | None:
+def get_attachment_meta(complaint_id: int, attachment_id: int, user: dict) -> dict | None:
+    role = user.get("role_name")
+    citizen_id = user.get("citizen_id") if role == "Citizen" else None
+    staff_id = user.get("staff_id") if role == "Staff" else None
     return db.fetchone(
         """
-        SELECT attachment_id, file_name, file_path, mime_type, file_size
-        FROM dbo.Complaint_Attachment
-        WHERE complaint_id = ? AND attachment_id = ?
+        SELECT a.attachment_id, a.file_name, a.file_path, a.mime_type, a.file_size
+        FROM dbo.Complaint_Attachment AS a
+        INNER JOIN dbo.Complaint AS c ON c.complaint_id = a.complaint_id
+        WHERE a.complaint_id = ? AND a.attachment_id = ?
+          AND (
+              ? = 'Admin'
+              OR (? = 'Citizen' AND c.citizen_id = ?)
+              OR (? = 'Staff' AND c.staff_id = ?)
+          )
         """,
-        (complaint_id, attachment_id),
+        (complaint_id, attachment_id, role, role, citizen_id, role, staff_id),
     )
 
 

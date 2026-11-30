@@ -31,6 +31,7 @@
 
   <div class="card" style="padding: 32px;">
     <form id="complaintForm" method="post" action="/complaints/new" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
 
       <!-- ISSUE CLASSIFICATION -->
       <h3 style="font-size: 1.15rem; font-weight: 700; margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 8px;">

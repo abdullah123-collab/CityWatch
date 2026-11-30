@@ -19,7 +19,9 @@ Routes:
 """
 from __future__ import annotations
 
+import base64
 import io
+import json
 import logging
 import os
 import re
@@ -27,6 +29,7 @@ import uuid
 from datetime import date
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import (
     APIRouter, Cookie, File, Form, Request, Response,
@@ -57,12 +60,12 @@ def _set_session(response: Response, user: dict) -> None:
         max_age=settings.session_max_age_seconds,
         httponly=True,
         samesite="lax",
-        secure=settings.environment == "production",
+        secure=settings.environment.lower() not in {"development", "test"},
     )
 
 
 def _clear_session(response: Response) -> None:
-    response.delete_cookie(key=settings.session_cookie_name)
+    response.delete_cookie(key=settings.session_cookie_name, secure=settings.environment.lower() not in {"development", "test"})
 
 
 def _flash(request: Request, message: str, category: str = "error") -> None:
@@ -113,36 +116,58 @@ def _validate_location(form_data: dict) -> dict:
     }
 
 
-def _save_upload(file: UploadFile, complaint_id_hint: str) -> dict | None:
-    """Save an uploaded file and return its metadata dict, or None on failure."""
+def _save_upload(file: UploadFile, complaint_id_hint: str) -> dict:
+    """Validate and stage an upload; the caller removes it if persistence fails."""
     try:
-        contents = file.file.read()
+        contents = file.file.read(settings.max_upload_size_bytes + 1)
         if len(contents) > settings.max_upload_size_bytes:
-            logger.warning("Upload %s exceeds size limit, skipped.", file.filename)
-            return None
+            raise ValueError("Each attachment must be 5 MB or smaller.")
+
+        filename = file.filename or "upload"
+        extension = Path(filename).suffix.lower()
+        signatures = {
+            ".pdf": contents.startswith(b"%PDF-"),
+            ".jpg": contents.startswith(b"\xff\xd8\xff"),
+            ".jpeg": contents.startswith(b"\xff\xd8\xff"),
+            ".png": contents.startswith(b"\x89PNG\r\n\x1a\n"),
+            ".webp": contents.startswith(b"RIFF") and contents[8:12] == b"WEBP",
+        }
+        if extension not in signatures or not signatures[extension]:
+            raise ValueError("Attachments must be valid PDF, JPEG, PNG, or WEBP files.")
 
         upload_dir = settings.upload_path
         upload_dir.mkdir(parents=True, exist_ok=True)
 
-        safe_name = re.sub(r"[^\w.\-]", "_", file.filename or "upload")
+        safe_name = re.sub(r"[^\w.\-]", "_", filename)
         unique_name = f"{uuid.uuid4().hex}_{safe_name}"
         dest = upload_dir / unique_name
         dest.write_bytes(contents)
 
         return {
-            "file_name": file.filename,
+            "file_name": filename,
             "file_path": str(dest),
-            "mime_type": file.content_type or "application/octet-stream",
+            "mime_type": {
+                ".pdf": "application/pdf",
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".png": "image/png",
+                ".webp": "image/webp",
+            }[extension],
             "file_size": len(contents),
         }
-    except Exception as exc:
-        logger.error("Failed to save upload %s: %s", file.filename, exc)
-        return None
+    except ValueError:
+        raise
+    except OSError as exc:
+        logger.error("Failed to stage upload: %s", exc)
+        raise ValueError("The attachment could not be saved.") from exc
 
 
 def _get_departments():
-    """Return department list from DB or empty list if offline."""
+    """Return department list from DB or demo departments if offline."""
     if not settings.db_enabled:
+        if getattr(settings, "demo_mode", True):
+            from app.core.demo_accounts import get_demo_departments
+            return get_demo_departments()
         return []
     try:
         from app.repositories import admin_repository as ar
@@ -211,7 +236,7 @@ async def login_submit(
             return response
         except ValueError as exc:
             return RedirectResponse(
-                f"/login?error={quote(str(exc))}",
+                f"/login?error={quote('An error occurred. Please try again.')}",
                 status_code=303,
             )
         except Exception as exc:
@@ -242,78 +267,195 @@ async def login_submit(
 
 # ── Auth: Register ─────────────────────────────────────────────────────────────
 
+def _set_reg_form_data(response: Response, form_data: dict[str, Any]) -> None:
+    safe_data = {
+        "full_name": str(form_data.get("full_name", "")),
+        "email": str(form_data.get("email", "")),
+        "phone": str(form_data.get("phone", "")),
+        "address": str(form_data.get("address", "")),
+    }
+    try:
+        encoded = base64.urlsafe_b64encode(json.dumps(safe_data).encode("utf-8")).decode("utf-8")
+        response.set_cookie(
+            "citywatch_reg_form",
+            encoded,
+            max_age=300,
+            httponly=True,
+            samesite="lax",
+        )
+    except Exception as exc:
+        logger.warning("Failed to encode reg_form cookie: %s", exc)
+
+
+def _registration_error_response(
+    error_msg: str,
+    form_data: dict[str, Any],
+) -> Response:
+    response = RedirectResponse(
+        f"/register?error={quote(error_msg)}",
+        status_code=303,
+    )
+    _set_reg_form_data(response, form_data)
+    return response
+
+
 @router.get("/register", response_class=HTMLResponse)
 async def register_page(request: Request):
     user = get_current_user(request)
     if user and user.get("role_name") == "Citizen":
         return RedirectResponse("/dashboard", status_code=303)
-    return templates.TemplateResponse(
+
+    form_data: dict[str, str] = {}
+    reg_cookie = request.cookies.get("citywatch_reg_form")
+    if reg_cookie:
+        try:
+            raw = base64.urlsafe_b64decode(reg_cookie.encode("utf-8")).decode("utf-8")
+            form_data = json.loads(raw)
+        except Exception:
+            form_data = {}
+
+    response = templates.TemplateResponse(
         "citizen/register.html",
         {
             "request": request,
             "error": request.query_params.get("error"),
-            "form_data": {},
+            "form_data": form_data,
             "db_enabled": settings.db_enabled,
         },
     )
-
+    if reg_cookie:
+        response.delete_cookie("citywatch_reg_form")
+    return response
 
 
 @router.post("/register")
 async def register_submit(
     request: Request,
-    full_name: str = Form(...),
-    email: str = Form(...),
-    phone: str = Form(...),
+    full_name: str = Form(""),
+    email: str = Form(""),
+    phone: str = Form(""),
     address: str = Form(""),
-    password: str = Form(...),
-    confirm_password: str = Form(...),
+    password: str = Form(""),
+    confirm_password: str = Form(""),
 ):
-    from urllib.parse import quote
+    form_data = {
+        "full_name": full_name.strip(),
+        "email": email.strip(),
+        "phone": phone.strip(),
+        "address": address.strip(),
+    }
 
-    # Client-side validated; re-validate server-side
+    # 1. Required field validations
+    if not form_data["full_name"]:
+        return _registration_error_response(
+            "Full name is required.",
+            form_data,
+        )
+    if len(form_data["full_name"]) > 100:
+        return _registration_error_response(
+            "Full name must not exceed 100 characters.",
+            form_data,
+        )
+    if not form_data["email"]:
+        return _registration_error_response(
+            "Email address is required.",
+            form_data,
+        )
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", form_data["email"]):
+        return _registration_error_response(
+            "Please enter a valid email address.",
+            form_data,
+        )
+    if len(form_data["email"]) > 100:
+        return _registration_error_response(
+            "Email must not exceed 100 characters.",
+            form_data,
+        )
+    if not form_data["phone"]:
+        return _registration_error_response(
+            "Phone number is required.",
+            form_data,
+        )
+    if not re.match(r"^[+()\d\s\-]{7,20}$", form_data["phone"]):
+        return _registration_error_response(
+            "Please enter a valid phone number (7–20 digits).",
+            form_data,
+        )
+    if not password:
+        return _registration_error_response(
+            "Password is required.",
+            form_data,
+        )
     if password != confirm_password:
-        return RedirectResponse(
-            f"/register?error={quote('Passwords do not match.')}",
-            status_code=303,
+        return _registration_error_response(
+            "Passwords do not match.",
+            form_data,
         )
     if len(password) < 8:
-        return RedirectResponse(
-            f"/register?error={quote('Password must be at least 8 characters.')}",
-            status_code=303,
-        )
-    if not re.match(r"^[+()\d\s\-]{7,20}$", phone.strip()):
-        return RedirectResponse(
-            f"/register?error={quote('Please enter a valid phone number (7–20 digits).')}",
-            status_code=303,
+        return _registration_error_response(
+            "Password must be at least 8 characters.",
+            form_data,
         )
 
+    # 2. Database connectivity gate check
     if not settings.db_enabled:
-        return RedirectResponse(
-            f"/register?error={quote('Database not yet connected. Registration requires SQL Server access.')}",
-            status_code=303,
+        return _registration_error_response(
+            "Database not yet connected. Registration requires SQL Server access.",
+            form_data,
         )
 
+    # 3. Registration process with pre-check and atomic database insertion
+    clean_email = form_data["email"].lower()
     try:
         from app.repositories import auth_repository as ar
+
+        # Check email uniqueness before registration
+        if ar.is_email_registered(clean_email):
+            return _registration_error_response(
+                "This email is already registered. Please use another email or log in.",
+                form_data,
+            )
+
         user = ar.register_citizen(
-            full_name=full_name.strip(),
-            email=email.strip().lower(),
-            phone=phone.strip(),
-            address=address.strip() or None,
+            full_name=form_data["full_name"],
+            email=clean_email,
+            phone=form_data["phone"],
+            address=form_data["address"] or None,
             password=password,
         )
         response = RedirectResponse("/dashboard", status_code=303)
         _set_session(response, user)
+        response.delete_cookie("citywatch_reg_form")
         return response
     except Exception as exc:
-        error_msg = str(exc)
-        if "2601" in error_msg or "2627" in error_msg or "unique" in error_msg.lower():
-            error_msg = "An account with this email address already exists."
-        logger.warning("Registration error: %s", exc)
-        return RedirectResponse(
-            f"/register?error={quote(error_msg)}",
-            status_code=303,
+        err_str = str(exc)
+        exc_type = type(exc).__name__
+        logger.error("Registration error (%s): %s", exc_type, exc)
+
+        # Duplicate email handling (concurrent race condition or unique constraint 2601/2627)
+        if "2601" in err_str or "2627" in err_str or "unique" in err_str.lower() or "duplicate" in err_str.lower():
+            return _registration_error_response(
+                "This email is already registered. Please use another email or log in.",
+                form_data,
+            )
+
+        # Database connection failures or blocked connection
+        if "DatabaseNotEnabled" in exc_type or "OperationalError" in exc_type or "InterfaceError" in exc_type or "08001" in err_str:
+            return _registration_error_response(
+                "Database unavailable. Please try again later.",
+                form_data,
+            )
+
+        if isinstance(exc, ValueError):
+            return _registration_error_response(
+                str(exc),
+                form_data,
+            )
+
+        # Unexpected server errors - never expose internal technical errors to citizens
+        return _registration_error_response(
+            "An unexpected error occurred. Please try again later.",
+            form_data,
         )
 
 
@@ -321,13 +463,6 @@ async def register_submit(
 
 @router.post("/logout")
 async def logout(request: Request):
-    response = RedirectResponse("/login?success=Signed+out+successfully.", status_code=303)
-    _clear_session(response)
-    return response
-
-
-@router.get("/logout")
-async def logout_get(request: Request):
     response = RedirectResponse("/login?success=Signed+out+successfully.", status_code=303)
     _clear_session(response)
     return response
@@ -349,7 +484,7 @@ async def dashboard(request: Request):
             complaints = cr.get_complaints_for_citizen(user["citizen_id"])
         except Exception as exc:
             logger.error("Dashboard load error: %s", exc)
-            db_error = str(exc)
+            db_error = "Database unavailable. Please try again later."
 
     total = len(complaints)
     pending = sum(1 for c in complaints if c["status"] == "Pending")
@@ -402,7 +537,7 @@ async def complaint_history(
             )
         except Exception as exc:
             logger.error("Complaint history error: %s", exc)
-            db_error = str(exc)
+            db_error = "Database unavailable. Please try again later."
 
     return templates.TemplateResponse(
         "citizen/complaint_history.html",
@@ -479,7 +614,7 @@ async def new_complaint_submit(
         })
     except ValueError as exc:
         return RedirectResponse(
-            f"/complaints/new?error={quote(str(exc))}",
+            f"/complaints/new?error={quote('The complaint could not be submitted. Please try again.')}",
             status_code=303,
         )
 
@@ -505,9 +640,15 @@ async def new_complaint_submit(
     if attachments:
         for upload in attachments:
             if upload.filename:
-                meta = _save_upload(upload, "new")
-                if meta:
-                    saved_files.append(meta)
+                try:
+                    saved_files.append(_save_upload(upload, "new"))
+                except ValueError as exc:
+                    for staged in saved_files:
+                        Path(staged["file_path"]).unlink(missing_ok=True)
+                    return RedirectResponse(
+                        f"/complaints/new?error={quote('The attachment could not be saved.')}",
+                        status_code=303,
+                    )
 
     try:
         from app.repositories import complaint_repository as cr
@@ -527,11 +668,13 @@ async def new_complaint_submit(
         )
     except ValueError as exc:
         return RedirectResponse(
-            f"/complaints/new?error={quote(str(exc))}",
+            f"/complaints/new?error={quote('The complaint could not be submitted. Please try again.')}",
             status_code=303,
         )
     except Exception as exc:
         logger.exception("Complaint submit error: %s", exc)
+        for staged in saved_files:
+            Path(staged["file_path"]).unlink(missing_ok=True)
         return RedirectResponse(
             f"/complaints/new?error={quote('An error occurred while submitting your complaint.')}",
             status_code=303,
@@ -565,9 +708,9 @@ async def complaint_detail(request: Request, complaint_id: int):
         from app.repositories import complaint_repository as cr
         data = cr.get_complaint_details(complaint_id, user)
     except PermissionError as exc:
-        return RedirectResponse(f"/dashboard?error={str(exc)}", status_code=303)
+        return RedirectResponse(f"/dashboard?error={quote('You are not authorized to view that complaint.')}", status_code=303)
     except ValueError as exc:
-        return RedirectResponse(f"/complaints?error={str(exc)}", status_code=303)
+        return RedirectResponse(f"/complaints?error={quote('The requested complaint was not found.')}", status_code=303)
     except Exception as exc:
         logger.error("Complaint detail error: %s", exc)
         return templates.TemplateResponse(
@@ -580,7 +723,7 @@ async def complaint_detail(request: Request, complaint_id: int):
                 "attachments": [],
                 "feedback": [],
                 "db_enabled": True,
-                "error": str(exc),
+                "error": "The complaint could not be loaded. Please try again.",
             },
         )
 
@@ -630,7 +773,7 @@ async def submit_feedback(
         )
     except Exception as exc:
         return RedirectResponse(
-            f"/complaints/{complaint_id}?error={quote(str(exc))}",
+            f"/complaints/{complaint_id}?error={quote('Feedback could not be submitted. Please try again.')}",
             status_code=303,
         )
 
@@ -648,7 +791,7 @@ async def download_attachment(request: Request, complaint_id: int, attachment_id
 
     try:
         from app.repositories import complaint_repository as cr
-        meta = cr.get_attachment_meta(complaint_id, attachment_id)
+        meta = cr.get_attachment_meta(complaint_id, attachment_id, user)
         if not meta:
             return HTMLResponse("Attachment not found.", status_code=404)
 
