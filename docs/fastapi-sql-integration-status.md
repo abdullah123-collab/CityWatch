@@ -7,14 +7,42 @@ evidence that a dedicated least-privilege FastAPI application identity has been
 provisioned, that its effective permissions were verified, that the target and
 backup were approved, or that the FastAPI process will run under that identity.
 
-The safety gates remain unchanged:
+The safety gates are enforced by the active Python adapter:
 
 - `CITYWATCH_DB_ENABLED=false`
 - `CITYWATCH_DB_APPLICATION_IDENTITY_VERIFIED=false`
 
-The second flag is only an additional local gate; setting it would not prove
-that permissions or process identity were verified. The existing developer and
+The application refuses to import/connect through pyodbc unless both the
+database flag and the independent identity-verification flag are true. The
+second flag is still only a local assertion; it does not itself prove that
+permissions or process identity were verified. The existing developer and
 read-only inspection identities are not valid substitutes.
+
+## Independent offline verification (2026-10-18)
+
+- The local `.env` was checked without displaying values and is not tracked by
+  Git.
+- Effective runtime values were verified as `DB_ENABLED=false`,
+  `DEMO_MODE=true`, and
+  `CITYWATCH_DB_APPLICATION_IDENTITY_VERIFIED=false`.
+- The adapter was tested with each gate disabled and rejected before any
+  `pyodbc` import/connection path. A mocked-driver test confirms the driver
+  path is reachable only when both gates are true; no real driver connection
+  was used for that test.
+- Local-only `TestClient` smoke checks returned HTTP 200 for `/health`, the
+  citizen login/dashboard, the staff login/dashboard, and the admin
+  login/dashboard using offline demo accounts. Health reported
+  `disabled_pending_approval`.
+- Uploads are not mounted as public static files. CSRF rejection, session
+  cookie behavior, attachment authorization query construction, upload
+  signature validation, and generic error responses are covered by the
+  offline tests.
+- `DB_TRUST_SERVER_CERTIFICATE` is false in the checked-in example and is
+  now false by default in Python configuration. This is not a substitute for
+  verifying the SQL Server certificate before any future approved connection.
+- The current SQL-auth connection-string branch still uses a masked placeholder
+  instead of a password value. SQL authentication is therefore not certified;
+  do not enable it until credential handling is redesigned and reviewed.
 
 ## Offline work complete
 
@@ -80,9 +108,13 @@ review before any audit insert is designed.
 4. Live `Audit_Log` differs from the base SQL script; no audit SQL is proposed.
 5. Assignment history, feedback uniqueness, status concurrency, and attachment
    storage/content-validation details remain unresolved.
-6. The current Phase 2E API stores attachment metadata in memory only; it does
-   not implement persistent upload storage or claim MIME metadata is proof of
-   file content.
+6. Public upload mounting is disabled. Attachment delivery requires complaint
+   ownership, assigned staff access, or Admin role. New uploads are checked
+   against bounded size and file signatures before staging, and staged files
+   are removed if complaint persistence fails. SQL-backed attachment behavior
+   remains blocked pending schema/storage verification.
+7. SQL authentication is not operationally verified; the connection-string
+   implementation intentionally does not provide a usable password value.
 
 ## Required administrator action before Phase C
 

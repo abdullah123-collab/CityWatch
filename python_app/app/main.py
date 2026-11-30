@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
+from app.core.security import csrf_token_is_valid
 from app.core.templates import templates
 
 # ── Routers ────────────────────────────────────────────────────────────────────
@@ -40,18 +42,41 @@ app = FastAPI(
 _static_dir = Path(__file__).parent / "static"
 app.mount("/static", StaticFiles(directory=str(_static_dir)), name="static")
 
-# ── Uploads (serve existing Express uploads directory) ─────────────────────────
-_uploads_dir = settings.upload_path
-if _uploads_dir.exists():
-    app.mount("/uploads", StaticFiles(directory=str(_uploads_dir)), name="uploads")
-    logger.info("Serving uploads from %s", _uploads_dir)
-else:
-    logger.warning("Uploads directory not found at %s; /uploads/ won't be served.", _uploads_dir)
-
 # ── Include Routers ────────────────────────────────────────────────────────────
 app.include_router(citizen.router)
 app.include_router(staff.router, prefix="/staff")
 app.include_router(admin.router, prefix="/admin")
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    csrf_token = request.cookies.get(settings.csrf_cookie_name)
+    if not csrf_token:
+        csrf_token = secrets.token_urlsafe(32)
+    request.state.csrf_token = csrf_token
+
+    csrf_exempt_paths = {"/login", "/register", "/staff/login", "/admin/login"}
+    if (
+        request.method in {"POST", "PUT", "PATCH", "DELETE"}
+        and settings.session_cookie_name in request.cookies
+        and request.url.path not in csrf_exempt_paths
+    ):
+        await request.body()
+        form = await request.form()
+        if not csrf_token_is_valid(request, form.get("csrf_token")):
+            return PlainTextResponse("CSRF validation failed.", status_code=403)
+
+    response = await call_next(request)
+    if settings.csrf_cookie_name not in request.cookies:
+        response.set_cookie(
+            key=settings.csrf_cookie_name,
+            value=csrf_token,
+            max_age=settings.session_max_age_seconds,
+            httponly=False,
+            secure=settings.environment.lower() not in {"development", "test"},
+            samesite="lax",
+        )
+    return response
 
 
 # ── Health endpoints ───────────────────────────────────────────────────────────

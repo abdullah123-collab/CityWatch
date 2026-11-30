@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,15 +30,23 @@ class Settings(BaseSettings):
     demo_mode: bool = True            # Enables local demo accounts when db_enabled is False
 
     # ── Session ────────────────────────────────────────────────────────────────
-    # Must be set in production; a dev fallback is provided for offline testing.
+    # Must be set outside development/test environments.
     secret_key: str = "dev-secret-key-change-in-production-do-not-use-as-is"
     session_cookie_name: str = "citywatch_session"
     session_max_age_seconds: int = 8 * 60 * 60  # 8 hours
+    csrf_cookie_name: str = "citywatch_csrf"
 
     # ── Database ───────────────────────────────────────────────────────────────
     # SQL Server integration is disabled by default.  Set the flag only after
     # the six administrator confirmations documented in the migration plan.
     db_enabled: bool = False
+    db_application_identity_verified: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "CITYWATCH_DB_APPLICATION_IDENTITY_VERIFIED",
+            "DB_APPLICATION_IDENTITY_VERIFIED",
+        ),
+    )
     db_server: str = ""
     db_database: str = ""
     db_port: int = 1433
@@ -45,7 +54,7 @@ class Settings(BaseSettings):
     db_user: str = ""
     db_password: str = ""
     db_odbc_driver: str = "ODBC Driver 18 for SQL Server"
-    db_trust_server_certificate: bool = True
+    db_trust_server_certificate: bool = False
     db_encrypt: bool = True
     db_connection_timeout: int = 15
     db_request_timeout: int = 30
@@ -55,10 +64,19 @@ class Settings(BaseSettings):
     max_upload_size_bytes: int = 5 * 1024 * 1024  # 5 MB
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def validate_runtime_security(self) -> "Settings":
+        if self.environment.lower() not in {"development", "test"}:
+            if self.secret_key == "dev-secret-key-change-in-production-do-not-use-as-is":
+                raise ValueError("SECRET_KEY must be explicitly configured outside development.")
+            if len(self.secret_key) < 32:
+                raise ValueError("SECRET_KEY must contain at least 32 characters outside development.")
+        return self
 
     @property
     def upload_path(self) -> Path:

@@ -27,6 +27,11 @@ def _get_connection():
             "SQL Server integration is disabled (db_enabled=false). "
             "Set db_enabled=true only after administrator approval per the migration plan."
         )
+    if not settings.db_application_identity_verified:
+        raise DatabaseNotEnabled(
+            "SQL Server integration is blocked until the dedicated application identity "
+            "and its safeguards are independently verified."
+        )
     try:
         import pyodbc  # noqa: PLC0415
     except ImportError as exc:
