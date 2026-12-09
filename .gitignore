@@ -1,41 +1,36 @@
-# Python
+# Python bytecode / build output
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
-.Python
 build/
-develop-eggs/
 dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
 *.egg-info/
-.installed.cfg
-*.egg
 
 # Virtual environments
 .venv/
-env/
 venv/
+env/
 ENV/
 
-# Testing & Coverage
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Logs, caches and temporary files
 .pytest_cache/
 .coverage
 htmlcov/
+*.log
+*.tmp
+*.bak
 
-# Environment and sensitive credentials
-.env
-*.local
+# Generated browser verification artifacts
+browser_verification_results.json
 
-# IDE & OS
+# IDE / OS
 .vscode/
 .idea/
 *.swp
@@ -43,6 +38,6 @@ htmlcov/
 Thumbs.db
 .DS_Store
 
-# Application uploads (preserve folder via .gitkeep)
+# User uploads / local data
 uploads/*
 !uploads/.gitkeep

@@ -1,301 +1,136 @@
-# 🏙️ CityWatch — Municipal Civic Grievance Management System
+# CityWatch
 
-> A unified, high-performance, Python-based civic complaint management system engineered with **FastAPI**, **Jinja2**, HTML5, CSS3, and vanilla JavaScript.
+CityWatch is a municipal civic complaint management system. Citizens can register and submit complaints, follow complaint progress, and provide feedback. Staff members handle assigned complaints, while administrators manage departments, staff, complaints, and system records.
 
-CityWatch is an advanced **Database Management System (DBMS)** project designed to empower citizens to report urban issues, track resolution lifecycles, and enable municipal field staff and administrators to manage civic infrastructure efficiently.
+## Technology stack
 
----
+- **Backend:** Python, FastAPI, Uvicorn
+- **Frontend:** Jinja2 server-rendered HTML, CSS, and vanilla JavaScript
+- **Database:** Microsoft SQL Server with T-SQL and `pyodbc`
+- **Authentication:** bcrypt password hashing and signed session cookies
+- **Configuration:** environment variables / `.env`
 
-## 🎯 Architectural Overview
+> The supplied project is the Python/FastAPI application. It does not contain a separate React/Vite or Express application.
 
-CityWatch runs entirely on **Python** without any dependencies on Node.js, npm, Vite, React, JSX/TSX, or Express. A single Python process serves:
+## Main portals
 
-1. **Citizen Portal** (`/`) — Civic landing page, registration, login, resident dashboard, new complaint submission with manual address validation, complaint history with keyword search and filters, complaint details with status history timeline, and 5-star citizen satisfaction feedback.
-2. **Field Staff Portal** (`/staff/`) — Municipal officer login with **department selection**, active case workload monitor (enforcing the `0 <= active_cases <= 5` database constraint), assigned complaint review, authorized citizen phone privacy disclosure, and inspector status updates with mandatory remarks.
-3. **Administrator Command Center** (`/admin/`) — System-wide grievance analytics, complaint registry, officer assignment modal, staff directory management, citizen registry, department administration, satisfaction reviews, and live audit trail viewer.
-4. **Health & Diagnostics** (`/health`, `/api/health`, `/api/departments`) — Honest system status probe and JSON endpoints.
+| Portal | URL (local) | Purpose |
+|---|---|---|
+| Citizen | `http://127.0.0.1:8000/` | Registration, login, complaint submission, tracking, profile and feedback |
+| Staff | `http://127.0.0.1:8000/staff/` | Staff login, assigned complaints and complaint updates |
+| Admin | `http://127.0.0.1:8000/admin/` | Administration of citizens, departments, staff, complaints and audit records |
+| Health | `http://127.0.0.1:8000/health` | Application health and database configuration status |
 
-```text
-Browser Client
-      │
-      │ HTTP (Forms, Cookies, Multipart Uploads)
-      ▼
-┌────────────────────────────────────────────────────────┐
-│                   FastAPI / Uvicorn                    │
-│                 http://127.0.0.1:8000                  │
-├───────────────────┬───────────────────┬────────────────┤
-│  Citizen Router   │   Staff Router    │  Admin Router  │
-│        (/)        │     (/staff/)     │   (/admin/)    │
-├───────────────────┴───────────────────┴────────────────┤
-│       Session Security (Signed HttpOnly Cookies)       │
-│       Role-Based Access Control & Phone Privacy        │
-│     Department Validation for Field Staff Logins       │
-├────────────────────────────────────────────────────────┤
-│           Jinja2 Server-Rendered Templates             │
-│       19 HTML Templates + Municipal CSS Tokens         │
-├────────────────────────────────────────────────────────┤
-│           Repositories & Account Management            │
-│         auth, complaint, admin, account_manager        │
-├────────────────────────────────────────────────────────┤
-│           Database Layer (pyodbc / Mock)               │
-│        Microsoft SQL Server (Safety Gate: Offline)     │
-└────────────────────────────────────────────────────────┘
-```
-
----
-
-## ✨ Features & Capabilities
-
-- 🏛️ **Unified Single-Port Delivery** — One server (`http://127.0.0.1:8000`) powers all three portals with zero cross-origin CORS overhead.
-- 🏢 **Staff Department Validation** — Staff login requires selecting an assigned municipal department. The server strictly verifies that the officer belongs to the selected department; cross-department logins are blocked.
-- 🆔 **Flexible Staff Identifier** — Officers can authenticate using either their numeric Staff ID (e.g. `1`) or official email address (e.g. `ahmed.staff@example.com`).
-- 🔐 **Secure Salted Password Hashing** — Passwords are hashed with bcrypt (cost factor 12) using unique per-user salts. Plaintext passwords are never saved, returned, logged, or checked into Git.
-- 🔒 **Citizen Privacy Enforcement** — A citizen's contact phone number is strictly guarded: revealed only to the designated officer assigned to that specific complaint or an administrator.
-- 📍 **Structured Manual Address Entry** — Area/Locality, City, District, and Postal Code validation without relying on brittle third-party map APIs or fictitious geocoding.
-- 📎 **Multipart Evidence Uploads** — Supports JPEG, PNG, WEBP, and PDF attachments (up to 5MB each) with UUID sanitization and secure disk storage in `uploads/`.
-- 📊 **Workload & Capacity Management** — Enforces municipal staff workload limits (`active_cases <= 5`) to prevent officer burnout.
-- 🛡️ **Database Safety Isolation** — Respects SQL Server identity gates (`db_enabled=False` by default) so development and presentations run safely without risking production database corruption.
-- 🧪 **Comprehensive Automated Test Suite** — 63 automated tests covering routes, staff department validation, role protection, session security, privacy rules, input validation, and mock database workflows.
-
----
-
-## 📁 Directory Structure
+## Project structure
 
 ```text
 CityWatch/
+├── README.md
+├── WORKING.md
+├── .env.example
+├── .gitignore
+├── requirements.txt
+├── run.py
+├── Database/
+│   ├── 01_Database_Schema.sql
+│   ├── 02_Database_Features.sql
+│   ├── Migrate_Legacy_CityWatch.sql
+│   ├── Migrate_Departments_And_Staff_Accounts.sql
+│   ├── Migrate_Staff_Signup_Profiles.sql
+│   ├── Deploy_CityWatch.sql
+│   └── Modules/                 # Eight ADBMS learning modules
 ├── python_app/
 │   ├── app/
-│   │   ├── core/
-│   │   │   ├── account_manager.py # Safe CLI & admin account provisioning
-│   │   │   ├── config.py          # Pydantic environment configuration
-│   │   │   ├── demo_accounts.py   # Development-only offline demo accounts
-│   │   │   ├── security.py        # Bcrypt hashing & signed session cookies
-│   │   │   └── templates.py       # Starlette-compatible Jinja2 template engine
-│   │   ├── db/
-│   │   │   ├── connection.py      # pyodbc SQL Server connection & safety gate
-│   │   │   └── mock_driver.py     # Offline mock driver for isolated testing
-│   │   ├── repositories/
-│   │   │   ├── auth_repository.py       # Citizen & staff credential queries
-│   │   │   ├── complaint_repository.py  # Complaint lifecycle & ACID queries
-│   │   │   └── admin_repository.py      # Admin metrics, staff, & audit logs
-│   │   ├── routers/
-│   │   │   ├── citizen.py         # Citizen portal routes (/)
-│   │   │   ├── staff.py           # Field staff portal routes (/staff/)
-│   │   │   └── admin.py           # Administrator routes (/admin/)
-│   │   ├── static/
-│   │   │   ├── css/               # citizen.css, staff.css, admin.css
-│   │   │   └── images/            # Civic imagery & icons
-│   │   ├── templates/             # 19 Jinja2 templates (citizen, staff, admin, shared)
-│   │   └── main.py                # FastAPI application definition & mounting
-│   └── tests/                     # 63 automated pytest test cases
-├── Database/                      # Preserved Microsoft SQL Server schema scripts
-├── docs/
-│   ├── python-migration-plan.md   # Migration checklist & completion audit
-│   └── presentation-guide.md      # Presentation walkthrough & viva Q&A
+│   │   ├── core/           # Configuration, security, database adapter, department rules
+│   │   ├── repositories/   # Database queries and data access
+│   │   ├── routers/        # Citizen, staff, admin and complaint routes
+│   │   ├── templates/      # Jinja2 pages
+│   │   └── static/         # CSS and static images
+│   ├── migrate_attachments_to_sql.py
+│   └── tests/               # Offline workflow regression tests
 ├── scripts/
-│   └── manage_accounts.py         # Secure CLI for Admin and Staff provisioning
-├── uploads/                       # Uploaded complaint evidence attachments
-├── .env                           # Local environment settings
-├── .env.example                   # Environment configuration template
-├── .gitignore                     # Standard Python gitignore rules
-├── pytest.ini                     # Pytest configuration
-├── requirements.txt               # Python package dependencies
-└── run.py                         # Unified application launcher
+│   └── manage_accounts.py
+└── uploads/
 ```
 
----
+## Setup
 
-## 🚀 Getting Started
+1. Install Python 3.11 or later.
+2. Create and activate a virtual environment.
+3. Install dependencies:
 
-### Prerequisites
-
-- **Python 3.10+** (Tested on Python 3.12)
-- **pip** (Python package manager)
-- *(Optional)* Microsoft SQL Server & ODBC Driver 17 or 18 for SQL Server (when database connection is approved)
-
-> **Note:** Node.js, npm, Vite, and React are **not required**.
-
-### Installation
-
-1. **Clone or open the repository:**
-   ```powershell
-   cd e:\Work\Project\CityWatch
-   ```
-
-2. **Create and activate a Python virtual environment:**
-   ```powershell
-   python -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   ```
-
-3. **Install dependencies:**
-   ```powershell
+   ```bash
    pip install -r requirements.txt
    ```
 
-### Running the Application
+4. Copy `.env.example` to `.env` and configure the values for your environment. Do not commit `.env`.
+5. Start the application:
 
-Start the unified server with a single command:
-
-```powershell
-python run.py
-```
-
-Open your browser to:
-- **Citizen Portal:** [http://127.0.0.1:8000/](http://127.0.0.1:8000/)
-- **Staff Portal:** [http://127.0.0.1:8000/staff/login](http://127.0.0.1:8000/staff/login)
-- **Admin Portal:** [http://127.0.0.1:8000/admin/login](http://127.0.0.1:8000/admin/login)
-- **System Health:** [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health)
-
----
-
-## 🔑 Login Workflow & Credentials
-
-### A. Local Development Demo Mode (Offline / Default)
-
-When `DB_ENABLED=false`, CityWatch provides clearly labelled demo accounts loaded strictly through a local development-only configuration. **These accounts are never saved to SQL Server or presented as real database records.**
-
-#### 1. Field Staff Portal (`http://127.0.0.1:8000/staff/login`)
-
-Staff members must select their **Assigned Department** and provide their Staff ID or Email:
-
-| Department in Dropdown | Staff ID | Email | Password | Assigned Officer |
-| :--- | :--- | :--- | :--- | :--- |
-| **[Demo] Sanitation Department** | `1` | `ahmed.staff@example.com` | `StaffPass123!` | Ahmed Khan |
-| **[Demo] Roads & Infrastructure** | `2` | `usman.staff@example.com` | `StaffPass123!` | Usman Tariq |
-| **[Demo] Water Supply & Sewerage** | `3` | `hassan.staff@example.com` | `StaffPass123!` | Hassan Raza |
-| **[Demo] Electricity & Public Lighting** | `4` | `bilal.staff@example.com` | `StaffPass123!` | Bilal Farooq |
-
-> **Department Validation Rule:** If Ahmed Khan (`staff_id: 1`) selects "Roads & Infrastructure", the login is rejected with `"Invalid credentials or department selection."` Cross-department access is strictly prohibited.
-
-#### 2. Administrator Command Center (`http://127.0.0.1:8000/admin/login`)
-
-| Role | Email | Password | Access Level |
-| :--- | :--- | :--- | :--- |
-| **Administrator** | `admin@citywatch.gov` | `AdminPass123!` | Full municipal command oversight |
-
-> **Role Separation:** Staff accounts cannot log into the Admin portal. There is no public registration page for Admin accounts.
-
-#### 3. Citizen Portal (`http://127.0.0.1:8000/login`)
-
-| Role | Email | Password | Registration |
-| :--- | :--- | :--- | :--- |
-| **Citizen (Demo)** | `ali.ahmed@example.com` | `Citizen123!` | Pre-configured demo citizen |
-| **New Citizen** | Self-registered | User-defined | Accessible at `/register` when DB enabled |
-
----
-
-### B. Real Database Accounts & Provisioning (Production / SQL Server)
-
-When database access is approved and `DB_ENABLED=true`, real accounts are stored in `dbo.Staff` and `dbo.Auth_Account`.
-
-#### Creating the First Administrator Account
-To securely provision the initial administrator without exposing credentials in code, shell history, or Git:
-
-```powershell
-python scripts/manage_accounts.py create-admin
-```
-The CLI tool prompts for:
-1. Administrator Full Name
-2. Official Email Address
-3. Contact Phone Number
-4. Designation (defaults to *Chief Administrative Officer*)
-5. Password (entered securely with **masked input** via `getpass`, minimum 8 characters with complexity verification)
-
-The tool hashes the password using **bcrypt** (cost factor 12) with a unique cryptographic salt and inserts the records into `dbo.Staff` and `dbo.Auth_Account` with `role_name='Admin'`.
-
-#### Creating Staff Accounts
-Staff accounts can be created either:
-1. **Via CLI:**
-   ```powershell
-   python scripts/manage_accounts.py create-staff
+   ```bash
+   python run.py
    ```
-2. **Via Administrator Portal:** Log in as an Administrator, navigate to **Staff Management** (`/admin/staff`), and fill out the "Provision New Staff Member" form.
 
-#### Listing Registered Accounts
-To view all accounts without exposing passwords or hashes:
+6. Open `http://127.0.0.1:8000/`.
+
+## Database setup
+
+1. Open SQL Server Management Studio (SSMS).
+2. For a **new, empty installation only**, open `Database/Deploy_CityWatch.sql`, enable SSMS SQLCMD Mode, and run it. The entry point runs the schema first and the idempotent database-object deployment second.
+3. `Database/01_Database_Schema.sql` is fresh-install-only and creates the `CityWatch` database and tables. Do not run it over an existing installation.
+4. For an existing database matching the legacy CityWatch schema (`Audit_Log.action_type`/`action_at` and path-based attachments), take a full restorable backup, then run `Database/Migrate_Legacy_CityWatch.sql` in `CityWatch` as `db_owner` or `sysadmin`. It preserves rows, checks for incompatible data, and maps legacy history status `None` to `New`. It retains existing formatted phone values; application validation still applies to new submissions. Do not use this migration for a different schema version.
+5. For the reviewed existing nine-department CityWatch database only, confirm the already-deployed `dbo.sp_AssignComplaint` procedure, create and restore-test a full backup, then run `Database/Migrate_Departments_And_Staff_Accounts.sql` as `db_owner` or `sysadmin`. It adds the missing status columns, remaps Staff and Complaints before deleting the four obsolete department rows, preserves both active Admin accounts and all password hashes, and is safe to rerun after success. Do not run it on a fresh install or a different schema/data set.
+6. After step 5, run `Database/Migrate_Staff_Signup_Profiles.sql` as `db_owner` or `sysadmin`. It makes Staff name/designation optional until profile completion and widens Staff email while preserving existing Staff rows and password hashes.
+7. For an existing installation, run `Database/02_Database_Features.sql` after the required schema/data migrations. A new installation already runs it through `Deploy_CityWatch.sql`. It preflights the schema and verifies deployed objects, roles, permissions, department constraints and indexes.
+8. Configure SQL Server connection settings in `.env`.
+9. Keep `DB_ENABLED=false` until the SQL Server instance, database, ODBC driver, application login and permissions have been verified. A DBA must separately add the approved shared application database principal to `CityWatch_Application`; the deployment script does not create or map a login. Follow the approval requirements described in `WORKING.md`.
+
+### Department and Staff accounts
+
+The active department/category list is fixed to Electricity, Roads & Infrastructure, Sanitation, Waste Management, and Water Issues. Complaint categories are derived from the selected active department in the backend and constrained in SQL Server.
+
+Staff can register at `/staff/signup` using only Department, Official Email and Password. The department choices are loaded from the database, and registration stores the bcrypt hash and selected department ID. Staff can sign in with their email or existing Staff ID, complete their name/phone/designation under Staff Profile, and change their password. Profile fields remain optional in the database until completed. Admin retains staff listing and activation controls; the database enforces at most two active Staff accounts per department.
+
+**Important:** Do not run the fresh-install schema on an existing database. Other existing schema variants need their own reviewed migration and a backup first. Run deployment SQL with an authorized DBA identity; the application login is not a schema-migration identity.
+
+**Current deployment status:** The configured existing database was inspected read-only and still has nine department rows. No full backup was found in the accessible SQL Server backup history, and the connected SQL identity is not authorized to run migrations. The department and profile migrations are prepared but have not been executed; do not treat the live database as migrated or enable the updated SQL-backed Staff flow until an authorized DBA has taken and verified a restorable backup, run the migrations and verified the results.
+
+### Offline validation
+
+From the repository root:
+
 ```powershell
-python scripts/manage_accounts.py list
+python -m compileall -q python_app
+python -m pytest -q
 ```
 
----
+These tests use mocks/offline application configuration and do not require a SQL Server connection. They do not prove that the SQL scripts execute successfully on SQL Server.
 
-## 🧪 Running the Test Suite
+### ADBMS modules
 
-Run all 65 automated unit and regression tests with `pytest`:
+Run the scripts in `Database/Modules/` after a reviewed schema and feature deployment. Modules 3–5 contain explicit Session 1 / Session 2 instructions and should only be demonstrated in an isolated training database. The recovery module leaves backup and restore commands commented out. See [WORKING.md](WORKING.md) for the module list and safe execution guidance.
 
-```powershell
-pytest -v
-```
+## Configuration
 
-Output:
-```text
-============================= test session starts =============================
-collected 65 items
+Important settings are documented in `.env.example`, including:
 
-python_app/tests/test_auth_and_session.py .........                      [ 13%]
-python_app/tests/test_authenticated_pages.py ........                    [ 26%]
-python_app/tests/test_forms_and_validation.py ........                   [ 38%]
-python_app/tests/test_mock_driver_workflows.py .....                     [ 46%]
-python_app/tests/test_privacy_and_authorization.py ..                    [ 49%]
-python_app/tests/test_routes_render.py ..............                    [ 70%]
-python_app/tests/test_staff_and_admin_auth.py ...................        [100%]
+- `DB_ENABLED`
+- `DB_SERVER`, `DB_PORT`, `DB_DATABASE`
+- `DB_AUTH`, `DB_USER`, `DB_PASSWORD`
+- `DB_ODBC_DRIVER`
+- `SECRET_KEY`
+- `DEMO_MODE`
 
-======================== 65 passed, 1 warning in 4.84s ========================
-```
+The application defaults to database-disabled mode. Demo mode is intended for local demonstration only. Replace development secrets before deployment.
 
----
+## Documentation
 
-## ⚙️ Environment Configuration
+- `README.md`: project overview and setup.
+- `WORKING.md`: application flow, backend, authentication, database tables, SQL deployment order, eight ADBMS modules, test evidence and current limitations.
 
-Configuration is managed via `.env`. The checked-in example is safe offline
-configuration; the local `.env` is never committed.
+## Security notes
 
-```env
-# Server
-PORT=8000
-HOST=127.0.0.1
-ENVIRONMENT=development
-DEBUG=true
-
-# Session Security
-SECRET_KEY=change-this-secret-key-to-a-random-32-char-string-in-production
-
-# Offline Development & Demo Mode
-DEMO_MODE=true
-
-# Database Settings (Microsoft SQL Server)
-DB_ENABLED=false
-CITYWATCH_DB_APPLICATION_IDENTITY_VERIFIED=false
-DB_SERVER=.\SQLEXPRESS
-DB_DATABASE=CityWatch
-DB_AUTH=windows
-DB_ODBC_DRIVER=ODBC Driver 18 for SQL Server
-DB_TRUST_SERVER_CERTIFICATE=false
-DB_ENCRYPT=true
-```
-
-> **Current demo status:** SQL Server access remains disabled. The application
-> uses clearly labelled offline demo accounts and does not persist demo
-> records. Enabling SQL requires both `DB_ENABLED=true` and
-> `CITYWATCH_DB_APPLICATION_IDENTITY_VERIFIED=true`, plus the independent
-> identity, permission, target, backup, and read-only probe approvals documented
-> in the SQL integration status. No migration or permission change is performed
-> by the application.
-
-### Public-demo security status
-
-Implemented offline safeguards include signed session cookies with production
-secret validation, CSRF protection for cookie-authenticated state changes,
-authorized attachment delivery, private upload storage, file size/signature
-validation, orphan cleanup after failed complaint persistence, and generic
-public error messages. These safeguards are covered by the offline regression
-suite. Cloudflare Tunnel setup and public exposure are intentionally not
-implemented or started.
-
----
-
-## 📚 Documentation Reference
-
-- **[Python Migration Plan & Checklist](docs/python-migration-plan.md)**: Detailed page-by-page feature parity matrix, audit logs, and phased migration records.
-- **[Presentation Guide & Viva Q&A](docs/presentation-guide.md)**: Step-by-step viva demo sequence, architectural justifications, and technical interview questions with model answers.
+- Never commit `.env`, database credentials, real user data, logs or local virtual environments.
+- Passwords must be hashed by the backend; only bcrypt hashes belong in `Auth_Account.password_hash`.
+- Do not expose demo accounts publicly.
+- Use a dedicated, least-privilege SQL Server application identity.
+- Review the database scripts and test them on a non-production database before deployment.
