@@ -20,7 +20,7 @@ import logging
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Form, Request, status
+from fastapi import APIRouter, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from app.core.config import settings
 from app.core.security import create_session_cookie, get_current_user
@@ -45,13 +45,46 @@ def _set_session(response, user: dict) -> None:
     )
 
 
-def _require_staff(request: Request):
+def _require_staff(request: Request, allow_password_reset: bool = False):
     """Return user dict or None if not authenticated as staff/admin."""
     user = get_current_user(request)
     if not user:
         return None
     if user.get("role_name") not in ("Staff", "Admin"):
         return None
+    if settings.db_enabled and user.get("account_source") == "sql_server":
+        try:
+            from app.repositories import auth_repository as ar
+            account_state = ar.get_staff_account_state(
+                user["account_id"], user["staff_id"]
+            )
+        except Exception as exc:
+            logger.exception("Could not verify Staff account state: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Staff account status could not be verified.",
+            ) from exc
+        if (
+            not account_state
+            or not account_state["is_active"]
+            or account_state["role_name"] != user.get("role_name")
+        ):
+            return None
+        user["dept_id"] = account_state["dept_id"]
+        user["dept_name"] = account_state["dept_name"]
+        user["password_reset_required"] = bool(
+            account_state["password_reset_required"]
+        )
+    if (
+        user.get("password_reset_required")
+        and not allow_password_reset
+        and request.url.path != "/staff/change-password"
+    ):
+        raise HTTPException(
+            status_code=303,
+            detail="Password change required.",
+            headers={"Location": "/staff/change-password"},
+        )
     return user
 
 
@@ -73,35 +106,88 @@ async def staff_login_page(request: Request):
     if user and user.get("role_name") in ("Staff", "Admin"):
         return RedirectResponse("/staff/dashboard", status_code=303)
 
-    # Load available departments
-    departments = []
-    if settings.db_enabled:
-        try:
-            from app.repositories import admin_repository as ar
-            departments = ar.get_all_departments()
-        except Exception as exc:
-            logger.warning("Could not load departments from DB: %s", exc)
-
-    # In offline/mock mode or if DB has no departments, load clearly labelled demo departments
-    if not departments:
-        from app.core.demo_accounts import get_demo_departments
-        departments = get_demo_departments()
-
     return templates.TemplateResponse(
         "staff/login.html",
         {
             "request": request,
-            "departments": departments,
             "error": request.query_params.get("error"),
+            "success": request.query_params.get("success"),
             "db_enabled": settings.db_enabled,
         },
     )
 
 
+@router.get("/signup", response_class=HTMLResponse)
+async def staff_signup_page(request: Request):
+    user = get_current_user(request)
+    if user and user.get("role_name") in ("Staff", "Admin"):
+        return RedirectResponse("/staff/dashboard", status_code=303)
+
+    departments = []
+    db_error = None
+    if settings.db_enabled:
+        try:
+            from app.repositories import admin_repository as ar
+            departments = ar.get_all_departments()
+        except Exception as exc:
+            logger.exception("Could not load approved departments for Staff signup.")
+            db_error = "Departments could not be loaded. Please try again later."
+    else:
+        db_error = "Staff registration is unavailable until the database is connected."
+
+    return templates.TemplateResponse(
+        "staff/signup.html",
+        {
+            "request": request,
+            "departments": departments,
+            "db_error": db_error,
+            "error": request.query_params.get("error"),
+        },
+    )
+
+
+@router.post("/signup")
+async def staff_signup_submit(
+    request: Request,
+    dept_id: int = Form(...),
+    email: str = Form(...),
+    password: str = Form(...),
+):
+    if not settings.db_enabled:
+        return RedirectResponse(
+            f"/staff/signup?error={quote('Staff registration is unavailable until the database is connected.')}",
+            status_code=303,
+        )
+
+    try:
+        from app.repositories import auth_repository as ar
+        ar.register_staff(email=email, password=password, dept_id=dept_id)
+        return RedirectResponse(
+            f"/staff/login?success={quote('Registration complete. Sign in with your official email and password.')}",
+            status_code=303,
+        )
+    except ValueError as exc:
+        return RedirectResponse(
+            f"/staff/signup?error={quote(str(exc))}",
+            status_code=303,
+        )
+    except Exception as exc:
+        message = " ".join(str(item) for item in getattr(exc, "args", ()))
+        if "2601" in message or "2627" in message:
+            return RedirectResponse(
+                f"/staff/signup?error={quote('This email is already registered.')}",
+                status_code=303,
+            )
+        logger.exception("Staff registration failed.")
+        return RedirectResponse(
+            f"/staff/signup?error={quote('Registration could not be completed. Please try again.')}",
+            status_code=303,
+        )
+
+
 @router.post("/login")
 async def staff_login_submit(
     request: Request,
-    dept_id: int = Form(...),
     identifier: str = Form(None),
     email: str = Form(None),
     password: str = Form(...),
@@ -109,20 +195,25 @@ async def staff_login_submit(
     staff_id_or_email = (identifier or email or "").strip()
     if not staff_id_or_email or not password:
         return RedirectResponse(
-            f"/staff/login?error={quote('Invalid credentials or department selection.')}",
+            f"/staff/login?error={quote('Enter a valid Staff ID and password.')}",
             status_code=303,
         )
 
     if settings.db_enabled:
         try:
             from app.repositories import auth_repository as ar
-            user = ar.login_staff(staff_id_or_email, password, dept_id=dept_id)
+            user = ar.login_staff(staff_id_or_email, password)
             if not user or user.get("role_name") not in ("Staff", "Admin"):
                 return RedirectResponse(
-                    f"/staff/login?error={quote('Invalid credentials or department selection.')}",
+                    f"/staff/login?error={quote('Invalid Staff ID or password.')}",
                     status_code=303,
                 )
-            response = RedirectResponse("/staff/dashboard", status_code=303)
+            destination = (
+                "/staff/change-password"
+                if user.get("password_reset_required")
+                else "/staff/dashboard"
+            )
+            response = RedirectResponse(destination, status_code=303)
             _set_session(response, user)
             return response
         except Exception as exc:
@@ -135,10 +226,10 @@ async def staff_login_submit(
         # Offline / Demo mode
         if getattr(settings, "demo_mode", True):
             from app.core.demo_accounts import authenticate_demo_staff
-            user = authenticate_demo_staff(staff_id_or_email, password, dept_id=dept_id)
+            user = authenticate_demo_staff(staff_id_or_email, password)
             if not user or user.get("role_name") not in ("Staff", "Admin"):
                 return RedirectResponse(
-                    f"/staff/login?error={quote('Invalid credentials or department selection.')}",
+                    f"/staff/login?error={quote('Invalid Staff ID or password.')}",
                     status_code=303,
                 )
             response = RedirectResponse("/staff/dashboard", status_code=303)
@@ -149,6 +240,67 @@ async def staff_login_submit(
                 f"/staff/login?error={quote('Database not yet connected and demo mode is disabled.')}",
                 status_code=303,
             )
+
+
+@router.get("/change-password", response_class=HTMLResponse)
+async def staff_change_password_page(request: Request):
+    user = _require_staff(request, allow_password_reset=True)
+    if not user:
+        return RedirectResponse("/staff/login", status_code=303)
+    return templates.TemplateResponse(
+        "staff/change_password.html",
+        {
+            "request": request,
+            "user": user,
+            "db_enabled": settings.db_enabled,
+            "error": request.query_params.get("error"),
+        },
+    )
+
+
+@router.post("/change-password")
+async def staff_change_password_submit(
+    request: Request,
+    password: str = Form(...),
+    confirm_password: str = Form(...),
+    current_password: str = Form(None),
+):
+    user = _require_staff(request, allow_password_reset=True)
+    if not user:
+        return RedirectResponse("/staff/login", status_code=303)
+    if password != confirm_password:
+        return RedirectResponse(
+            f"/staff/change-password?error={quote('Passwords do not match.')}",
+            status_code=303,
+        )
+    if not settings.db_enabled:
+        return RedirectResponse(
+            f"/staff/change-password?error={quote('Password changes require the connected database.')}",
+            status_code=303,
+        )
+
+    try:
+        from app.repositories import auth_repository as ar
+        ar.change_staff_password(
+            user["staff_id"],
+            password,
+            current_password=current_password,
+        )
+        user["password_reset_required"] = False
+        response = RedirectResponse("/staff/dashboard", status_code=303)
+        _set_session(response, user)
+        return response
+    except ValueError as exc:
+        return RedirectResponse(
+            f"/staff/change-password?error={quote(str(exc))}",
+            status_code=303,
+        )
+    except Exception as exc:
+        logger.exception("Staff password change failed: %s", exc)
+        return RedirectResponse(
+            f"/staff/change-password?error={quote('Password could not be changed. Please try again.')}",
+            status_code=303,
+        )
 
 
 
@@ -186,6 +338,7 @@ async def staff_dashboard(
             dashboard_data = ar.get_staff_dashboard(user["staff_id"])
             complaints = cr.get_assigned_complaints(
                 user["staff_id"],
+                dept_id=user["dept_id"],
                 search=search or None,
                 status=status_filter if status_filter != "All" else None,
             )
@@ -228,6 +381,7 @@ async def staff_complaints(
             from app.repositories import complaint_repository as cr
             complaints = cr.get_assigned_complaints(
                 user["staff_id"],
+                dept_id=user["dept_id"],
                 search=search or None,
                 status=status_filter if status_filter != "All" else None,
                 priority=priority if priority != "All" else None,
@@ -297,6 +451,7 @@ async def staff_complaint_detail(request: Request, complaint_id: int):
             "complaint": data["complaint"],
             "history": data["history"],
             "attachments": data["attachments"],
+            "csrf_cookie_name": settings.csrf_cookie_name,
             "db_enabled": settings.db_enabled,
             "error": request.query_params.get("error"),
             "success": request.query_params.get("success"),
@@ -325,12 +480,14 @@ async def update_status(
 
     try:
         from app.repositories import complaint_repository as cr
+        # The shared SQL login cannot distinguish application roles; FastAPI does.
+        staff_id = user["staff_id"] if user.get("role_name") == "Staff" else None
         cr.update_complaint_status(
-            staff_id=user["staff_id"],
+            staff_id=staff_id,
             complaint_id=complaint_id,
             new_status=new_status,
             remarks=remarks,
-            actor_role=user.get("role_name", "Staff"),
+            actor_name=user.get("full_name"),
         )
         return RedirectResponse(
             f"/staff/complaints/{complaint_id}?success={quote(f'Status updated to {new_status}.')}",
@@ -356,7 +513,73 @@ async def staff_profile(request: Request):
     user = _require_staff(request)
     if not user:
         return RedirectResponse("/staff/login", status_code=303)
+
+    profile = user
+    db_error = None
+    if settings.db_enabled:
+        try:
+            from app.repositories import auth_repository as ar
+            profile = ar.get_staff_profile(user["staff_id"])
+            if not profile:
+                raise ValueError("The staff profile could not be found.")
+        except Exception as exc:
+            logger.exception("Could not load Staff profile.")
+            profile = user
+            db_error = "Your profile could not be loaded. Please try again later."
+
     return templates.TemplateResponse(
         "staff/profile.html",
-        {"request": request, "user": user},
+        {
+            "request": request,
+            "user": user,
+            "profile": profile,
+            "db_enabled": settings.db_enabled,
+            "db_error": db_error,
+            "error": request.query_params.get("error"),
+            "success": request.query_params.get("success"),
+        },
     )
+
+
+@router.post("/profile")
+async def staff_profile_update(
+    request: Request,
+    full_name: str = Form(...),
+    phone: str = Form(""),
+    designation: str = Form(...),
+):
+    user = _require_staff(request)
+    if not user:
+        return RedirectResponse("/staff/login", status_code=303)
+    if not settings.db_enabled:
+        return RedirectResponse(
+            f"/staff/profile?error={quote('Profile updates require the connected database.')}",
+            status_code=303,
+        )
+
+    try:
+        from app.repositories import auth_repository as ar
+        updated = ar.update_staff_profile(
+            user["staff_id"],
+            full_name=full_name,
+            phone=phone,
+            designation=designation,
+        )
+        user.update(updated)
+        response = RedirectResponse(
+            f"/staff/profile?success={quote('Profile updated.')}",
+            status_code=303,
+        )
+        _set_session(response, user)
+        return response
+    except ValueError as exc:
+        return RedirectResponse(
+            f"/staff/profile?error={quote(str(exc))}",
+            status_code=303,
+        )
+    except Exception as exc:
+        logger.exception("Staff profile update failed.")
+        return RedirectResponse(
+            f"/staff/profile?error={quote('Your profile could not be updated. Please try again.')}",
+            status_code=303,
+        )

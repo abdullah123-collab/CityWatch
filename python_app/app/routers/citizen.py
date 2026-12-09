@@ -23,26 +23,22 @@ import base64
 import io
 import json
 import logging
-import os
 import re
-import uuid
-from datetime import date
 from pathlib import Path
-from typing import Annotated
+from typing import Any
 from urllib.parse import quote
 
 from fastapi import (
-    APIRouter, Cookie, File, Form, Request, Response,
+    APIRouter, File, Form, Request, Response,
     UploadFile, status,
 )
 from fastapi.responses import (
-    FileResponse, HTMLResponse, RedirectResponse, StreamingResponse,
+    HTMLResponse, RedirectResponse, StreamingResponse,
 )
 from app.core.config import settings
 from app.core.security import (
     create_session_cookie,
     get_current_user,
-    read_session_cookie,
 )
 from app.core.templates import templates
 
@@ -96,10 +92,16 @@ def _validate_location(form_data: dict) -> dict:
     errors = []
     if not area:
         errors.append("Area / locality is required.")
+    elif len(area) > 50:
+        errors.append("Area / locality must not exceed 50 characters.")
     if not city:
         errors.append("City is required.")
+    elif len(city) > 30:
+        errors.append("City must not exceed 30 characters.")
     if not district:
         errors.append("District is required.")
+    elif len(district) > 30:
+        errors.append("District must not exceed 30 characters.")
     if not re.match(r"^[A-Za-z0-9\-]{3,10}$", pincode):
         errors.append("A valid postal code (3–10 alphanumeric characters) is required.")
 
@@ -107,23 +109,24 @@ def _validate_location(form_data: dict) -> dict:
         raise ValueError(" ".join(errors))
 
     return {
-        "areaName": area[:100],
-        "city": city[:80],
-        "district": district[:80],
+        "areaName": area,
+        "city": city,
+        "district": district,
         "pincode": pincode[:10],
-        "latitude": None,
-        "longitude": None,
     }
 
 
-def _save_upload(file: UploadFile, complaint_id_hint: str) -> dict:
-    """Validate and stage an upload; the caller removes it if persistence fails."""
+def _save_upload(file: UploadFile) -> dict:
+    """Validate an upload and return its bytes for transactional SQL storage."""
     try:
-        contents = file.file.read(settings.max_upload_size_bytes + 1)
-        if len(contents) > settings.max_upload_size_bytes:
-            raise ValueError("Each attachment must be 5 MB or smaller.")
+        max_size = min(settings.max_upload_size_bytes, 5 * 1024 * 1024)
+        contents = file.file.read(max_size + 1)
+        if len(contents) > max_size:
+            raise ValueError("The attachment exceeds the permitted file size.")
 
-        filename = file.filename or "upload"
+        filename = Path(file.filename or "upload").name
+        if not filename or len(filename) > 50:
+            raise ValueError("Attachment filenames must be 50 characters or fewer.")
         extension = Path(filename).suffix.lower()
         signatures = {
             ".pdf": contents.startswith(b"%PDF-"),
@@ -135,17 +138,9 @@ def _save_upload(file: UploadFile, complaint_id_hint: str) -> dict:
         if extension not in signatures or not signatures[extension]:
             raise ValueError("Attachments must be valid PDF, JPEG, PNG, or WEBP files.")
 
-        upload_dir = settings.upload_path
-        upload_dir.mkdir(parents=True, exist_ok=True)
-
-        safe_name = re.sub(r"[^\w.\-]", "_", filename)
-        unique_name = f"{uuid.uuid4().hex}_{safe_name}"
-        dest = upload_dir / unique_name
-        dest.write_bytes(contents)
-
         return {
             "file_name": filename,
-            "file_path": str(dest),
+            "file_data": contents,
             "mime_type": {
                 ".pdf": "application/pdf",
                 ".jpg": "image/jpeg",
@@ -158,23 +153,23 @@ def _save_upload(file: UploadFile, complaint_id_hint: str) -> dict:
     except ValueError:
         raise
     except OSError as exc:
-        logger.error("Failed to stage upload: %s", exc)
-        raise ValueError("The attachment could not be saved.") from exc
+        logger.error("Failed to read upload: %s", exc)
+        raise ValueError("The attachment could not be read.") from exc
 
 
-def _get_departments():
-    """Return department list from DB or demo departments if offline."""
+def _get_departments() -> tuple[list[dict], str | None]:
+    """Return the available department list and any user-safe load error."""
     if not settings.db_enabled:
         if getattr(settings, "demo_mode", True):
             from app.core.demo_accounts import get_demo_departments
-            return get_demo_departments()
-        return []
+            return get_demo_departments(), None
+        return [], "Department information is unavailable until the database is connected."
     try:
         from app.repositories import admin_repository as ar
-        return ar.get_all_departments()
-    except Exception as exc:
-        logger.warning("Could not fetch departments: %s", exc)
-        return []
+        return ar.get_all_departments(), None
+    except Exception:
+        logger.exception("Could not fetch departments.")
+        return [], "Departments could not be loaded. Please try again later."
 
 
 # ── Landing page ───────────────────────────────────────────────────────────────
@@ -184,13 +179,14 @@ async def landing(request: Request):
     user = get_current_user(request)
     if user and user.get("role_name") == "Citizen":
         return RedirectResponse("/dashboard", status_code=303)
-    departments = _get_departments()
+    departments, department_error = _get_departments()
     return templates.TemplateResponse(
         "citizen/landing.html",
         {
             "request": request,
             "user": user,
             "departments": departments,
+            "department_error": department_error,
             "error": request.query_params.get("error"),
         },
     )
@@ -351,9 +347,9 @@ async def register_submit(
             "Full name is required.",
             form_data,
         )
-    if len(form_data["full_name"]) > 100:
+    if len(form_data["full_name"]) > 50:
         return _registration_error_response(
-            "Full name must not exceed 100 characters.",
+            "Full name must not exceed 50 characters.",
             form_data,
         )
     if not form_data["email"]:
@@ -366,9 +362,14 @@ async def register_submit(
             "Please enter a valid email address.",
             form_data,
         )
-    if len(form_data["email"]) > 100:
+    if len(form_data["email"]) > 254:
         return _registration_error_response(
-            "Email must not exceed 100 characters.",
+            "Email must not exceed 254 characters.",
+            form_data,
+        )
+    if len(form_data["address"]) > 255:
+        return _registration_error_response(
+            "Address must not exceed 255 characters.",
             form_data,
         )
     if not form_data["phone"]:
@@ -376,9 +377,9 @@ async def register_submit(
             "Phone number is required.",
             form_data,
         )
-    if not re.match(r"^[+()\d\s\-]{7,20}$", form_data["phone"]):
+    if not re.fullmatch(r"03\d{9}", form_data["phone"]):
         return _registration_error_response(
-            "Please enter a valid phone number (7–20 digits).",
+            "Enter a valid Pakistani mobile number in 03XXXXXXXXX format.",
             form_data,
         )
     if not password:
@@ -565,13 +566,14 @@ async def new_complaint_form(request: Request):
     if not user or user.get("role_name") != "Citizen":
         return RedirectResponse("/login", status_code=303)
 
-    departments = _get_departments()
+    departments, department_error = _get_departments()
     return templates.TemplateResponse(
         "citizen/new_complaint.html",
         {
             "request": request,
             "user": user,
             "departments": departments,
+            "department_error": department_error,
             "error": request.query_params.get("error"),
             "db_enabled": settings.db_enabled,
         },
@@ -584,7 +586,7 @@ async def new_complaint_submit(
     dept_id: int = Form(...),
     title: str = Form(...),
     description: str = Form(...),
-    category: str = Form(...),
+    category: str = Form(""),
     priority: str = Form("Medium"),
     area_name: str = Form(""),
     city: str = Form(""),
@@ -614,7 +616,7 @@ async def new_complaint_submit(
         })
     except ValueError as exc:
         return RedirectResponse(
-            f"/complaints/new?error={quote('The complaint could not be submitted. Please try again.')}",
+            f"/complaints/new?error={quote(str(exc))}",
             status_code=303,
         )
 
@@ -624,29 +626,31 @@ async def new_complaint_submit(
             f"/complaints/new?error={quote('Complaint title is required.')}",
             status_code=303,
         )
+    if len(title.strip()) > 50:
+        return RedirectResponse(
+            f"/complaints/new?error={quote('Complaint title must not exceed 50 characters.')}",
+            status_code=303,
+        )
     if not description.strip():
         return RedirectResponse(
             f"/complaints/new?error={quote('Description is required.')}",
             status_code=303,
         )
-    if not category.strip():
+    # Read file uploads into memory; the repository persists them with the complaint.
+    saved_files = []
+    if len(attachments) > 5:
         return RedirectResponse(
-            f"/complaints/new?error={quote('Category is required.')}",
+            f"/complaints/new?error={quote('You can upload no more than five attachments.')}",
             status_code=303,
         )
-
-    # Save file uploads
-    saved_files = []
     if attachments:
         for upload in attachments:
             if upload.filename:
                 try:
-                    saved_files.append(_save_upload(upload, "new"))
+                    saved_files.append(_save_upload(upload))
                 except ValueError as exc:
-                    for staged in saved_files:
-                        Path(staged["file_path"]).unlink(missing_ok=True)
                     return RedirectResponse(
-                        f"/complaints/new?error={quote('The attachment could not be saved.')}",
+                        f"/complaints/new?error={quote(str(exc))}",
                         status_code=303,
                     )
 
@@ -655,12 +659,12 @@ async def new_complaint_submit(
         result = cr.create_complaint(
             citizen_id=user["citizen_id"],
             dept_id=dept_id,
-            title=title.strip()[:200],
+            title=title.strip(),
             description=description.strip(),
-            category=category.strip()[:80],
+            category=category.strip(),
             priority=priority,
             location=location,
-            file_paths=saved_files,
+            attachments=saved_files,
         )
         return RedirectResponse(
             f"/complaints/{result['complaint_id']}",
@@ -668,13 +672,11 @@ async def new_complaint_submit(
         )
     except ValueError as exc:
         return RedirectResponse(
-            f"/complaints/new?error={quote('The complaint could not be submitted. Please try again.')}",
+            f"/complaints/new?error={quote(str(exc))}",
             status_code=303,
         )
     except Exception as exc:
         logger.exception("Complaint submit error: %s", exc)
-        for staged in saved_files:
-            Path(staged["file_path"]).unlink(missing_ok=True)
         return RedirectResponse(
             f"/complaints/new?error={quote('An error occurred while submitting your complaint.')}",
             status_code=303,
@@ -736,6 +738,7 @@ async def complaint_detail(request: Request, complaint_id: int):
             "history": data["history"],
             "attachments": data["attachments"],
             "feedback": data["feedback"],
+            "csrf_cookie_name": settings.csrf_cookie_name,
             "db_enabled": settings.db_enabled,
             "error": request.query_params.get("error"),
             "success": request.query_params.get("success"),
@@ -771,7 +774,13 @@ async def submit_feedback(
             f"/complaints/{complaint_id}?success={quote('Thank you for your feedback!')}",
             status_code=303,
         )
+    except ValueError as exc:
+        return RedirectResponse(
+            f"/complaints/{complaint_id}?error={quote(str(exc))}",
+            status_code=303,
+        )
     except Exception as exc:
+        logger.exception("Feedback submission error: %s", exc)
         return RedirectResponse(
             f"/complaints/{complaint_id}?error={quote('Feedback could not be submitted. Please try again.')}",
             status_code=303,
@@ -795,14 +804,20 @@ async def download_attachment(request: Request, complaint_id: int, attachment_id
         if not meta:
             return HTMLResponse("Attachment not found.", status_code=404)
 
-        file_path = Path(meta["file_path"])
-        if not file_path.exists():
-            return HTMLResponse("Attachment file not found on disk.", status_code=404)
+        file_data = meta.get("file_data")
+        if not file_data:
+            return HTMLResponse("Attachment content is not available in SQL.", status_code=404)
 
-        return FileResponse(
-            path=str(file_path),
+        return StreamingResponse(
+            io.BytesIO(file_data),
             media_type=meta.get("mime_type") or "application/octet-stream",
-            filename=meta["file_name"],
+            headers={
+                "Content-Disposition": (
+                    "attachment; filename*=UTF-8''"
+                    + quote(meta["file_name"], safe="")
+                ),
+                "X-Content-Type-Options": "nosniff",
+            },
         )
     except Exception as exc:
         logger.error("Attachment download error: %s", exc)

@@ -27,7 +27,7 @@ import logging
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import APIRouter, Form, Request, status
+from fastapi import APIRouter, Form, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from app.core.config import settings
 from app.core.security import create_session_cookie, get_current_user
@@ -44,6 +44,33 @@ def _require_admin(request: Request):
     user = get_current_user(request)
     if not user or user.get("role_name") != "Admin":
         return None
+    if settings.db_enabled and user.get("account_source") == "sql_server":
+        try:
+            from app.repositories import auth_repository as ar
+            account_state = ar.get_staff_account_state(
+                user["account_id"], user["staff_id"]
+            )
+        except Exception as exc:
+            logger.exception("Could not verify Admin account state: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Admin account status could not be verified.",
+            ) from exc
+        if (
+            not account_state
+            or not account_state["is_active"]
+            or account_state["role_name"] != user.get("role_name")
+        ):
+            return None
+        user["password_reset_required"] = bool(
+            account_state["password_reset_required"]
+        )
+        if user["password_reset_required"]:
+            raise HTTPException(
+                status_code=303,
+                detail="Password change required.",
+                headers={"Location": "/staff/change-password"},
+            )
     return user
 
 
@@ -109,7 +136,12 @@ async def admin_login_submit(
                     f"/admin/login?error={quote('Invalid credentials.')}",
                     status_code=303,
                 )
-            response = RedirectResponse("/admin/dashboard", status_code=303)
+            destination = (
+                "/staff/change-password"
+                if user.get("password_reset_required")
+                else "/admin/dashboard"
+            )
+            response = RedirectResponse(destination, status_code=303)
             _set_session(response, user)
             return response
         except Exception as exc:
@@ -265,7 +297,13 @@ async def admin_complaint_detail(request: Request, complaint_id: int):
         from app.repositories import complaint_repository as cr
         from app.repositories import admin_repository as ar
         data = cr.get_complaint_details(complaint_id, user)
-        all_staff = ar.get_all_staff()
+        complaint = data["complaint"]
+        can_assign = complaint.get("status") in {"Pending", "In Progress"}
+        available_staff = (
+            ar.get_assignable_staff(complaint["dept_id"], complaint_id)
+            if can_assign
+            else []
+        )
     except Exception as exc:
         logger.error("Admin complaint detail error: %s", exc)
         return RedirectResponse(
@@ -281,7 +319,9 @@ async def admin_complaint_detail(request: Request, complaint_id: int):
             "history": data["history"],
             "attachments": data["attachments"],
             "feedback": data["feedback"],
-            "available_staff": all_staff,
+            "available_staff": available_staff,
+            "can_assign": can_assign,
+            "csrf_cookie_name": settings.csrf_cookie_name,
             "db_enabled": settings.db_enabled,
             "error": request.query_params.get("error"),
             "success": request.query_params.get("success"),
@@ -317,7 +357,13 @@ async def assign_complaint(
             f"/admin/complaints/{complaint_id}?success={quote(f'Complaint assigned to {staff_name}.')}",
             status_code=303,
         )
-    except (ValueError, Exception) as exc:
+    except ValueError as exc:
+        return RedirectResponse(
+            f"/admin/complaints/{complaint_id}?error={quote(str(exc))}",
+            status_code=303,
+        )
+    except Exception as exc:
+        logger.exception("Complaint assignment error: %s", exc)
         return RedirectResponse(
             f"/admin/complaints/{complaint_id}?error={quote('The complaint could not be updated.')}",
             status_code=303,
@@ -341,12 +387,23 @@ async def admin_staff(request: Request):
             from app.repositories import admin_repository as ar
             staff_list = ar.get_all_staff()
             departments = ar.get_all_departments()
+            for department in departments:
+                active_count = sum(
+                    1
+                    for staff in staff_list
+                    if staff["dept_id"] == department["dept_id"] and staff["is_active"]
+                )
+                department["active_staff_count"] = active_count
+                department["remaining_staff_slots"] = max(0, 2 - active_count)
         except Exception as exc:
             logger.error("Admin staff list error: %s", exc)
             db_error = "Database unavailable. Please try again later."
     elif getattr(settings, "demo_mode", True):
         from app.core.demo_accounts import get_demo_departments
         departments = get_demo_departments()
+        for department in departments:
+            department["active_staff_count"] = 0
+            department["remaining_staff_slots"] = 2
 
     return templates.TemplateResponse(
         "admin/staff.html",
@@ -371,8 +428,6 @@ async def admin_create_staff(
     phone: str = Form(...),
     designation: str = Form(...),
     dept_id: int = Form(...),
-    role_name: str = Form("Staff"),
-    password: str = Form(...),
 ):
     user = _require_admin(request)
     if not user:
@@ -392,17 +447,68 @@ async def admin_create_staff(
             phone=phone.strip(),
             designation=designation.strip(),
             dept_id=dept_id,
-            role_name=role_name,
-            password=password,
         )
-        staff_member_name = created.get("full_name", "Staff")
+        response = templates.TemplateResponse(
+            "admin/staff_credentials.html",
+            {
+                "request": request,
+                "user": user,
+                "credentials": [created],
+                "title": "New Staff Account",
+            },
+        )
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        return response
+    except ValueError as exc:
         return RedirectResponse(
-            f"/admin/staff?success={quote(f'Staff account created for {staff_member_name}.')}",
+            f"/admin/staff?error={quote(str(exc))}",
             status_code=303,
         )
     except Exception as exc:
+        logger.exception("Staff account creation error: %s", exc)
         return RedirectResponse(
             f"/admin/staff?error={quote('The staff account could not be created.')}",
+            status_code=303,
+        )
+
+
+@router.post("/staff/reset-passwords")
+async def admin_reset_staff_passwords(request: Request):
+    user = _require_admin(request)
+    if not user:
+        return RedirectResponse("/admin/login", status_code=303)
+
+    if not settings.db_enabled:
+        return RedirectResponse(
+            f"/admin/staff?error={quote('Database not connected.')}",
+            status_code=303,
+        )
+
+    try:
+        from app.repositories import admin_repository as ar
+        credentials = ar.reset_all_staff_passwords()
+        if not credentials:
+            return RedirectResponse(
+                f"/admin/staff?error={quote('No Staff accounts were found.')}",
+                status_code=303,
+            )
+        response = templates.TemplateResponse(
+            "admin/staff_credentials.html",
+            {
+                "request": request,
+                "user": user,
+                "credentials": credentials,
+                "title": "One-Time Staff Passwords",
+            },
+        )
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        return response
+    except Exception as exc:
+        logger.exception("Staff password reset error: %s", exc)
+        return RedirectResponse(
+            f"/admin/staff?error={quote('Staff passwords could not be reset.')}",
             status_code=303,
         )
 
@@ -423,16 +529,29 @@ async def admin_toggle_staff_status(
             status_code=303,
         )
 
+    normalized_status = is_active.casefold()
+    if normalized_status not in {"1", "0", "true", "false", "yes", "no"}:
+        return RedirectResponse(
+            f"/admin/staff?error={quote('Invalid staff account status.')}",
+            status_code=303,
+        )
+
     try:
         from app.repositories import admin_repository as ar
-        active = is_active in ("1", "true", "True", "yes")
+        active = normalized_status in {"1", "true", "yes"}
         ar.set_staff_active_status(staff_id, active)
         label = "activated" if active else "deactivated"
         return RedirectResponse(
             f"/admin/staff?success={quote(f'Staff #{staff_id} has been {label}.')}",
             status_code=303,
         )
+    except ValueError as exc:
+        return RedirectResponse(
+            f"/admin/staff?error={quote(str(exc))}",
+            status_code=303,
+        )
     except Exception as exc:
+        logger.exception("Staff status update error: %s", exc)
         return RedirectResponse(
             f"/admin/staff?error={quote('The staff account could not be updated.')}",
             status_code=303,
@@ -479,12 +598,14 @@ async def admin_departments(request: Request):
         return RedirectResponse("/admin/login", status_code=303)
 
     departments = []
+    department_report = []
     db_error = None
 
     if settings.db_enabled:
         try:
             from app.repositories import admin_repository as ar
             departments = ar.get_all_departments()
+            department_report = ar.get_department_report()
         except Exception as exc:
             logger.error("Admin departments error: %s", exc)
             db_error = "Database unavailable. Please try again later."
@@ -498,6 +619,7 @@ async def admin_departments(request: Request):
             "request": request,
             "user": user,
             "departments": departments,
+            "department_report": department_report,
             "db_enabled": settings.db_enabled,
             "db_error": db_error,
             "error": request.query_params.get("error"),
@@ -539,7 +661,13 @@ async def admin_create_department(
             f"/admin/departments?success={quote(f'Department \"{dept_name}\" created.')}",
             status_code=303,
         )
+    except ValueError as exc:
+        return RedirectResponse(
+            f"/admin/departments?error={quote(str(exc))}",
+            status_code=303,
+        )
     except Exception as exc:
+        logger.exception("Department creation error: %s", exc)
         return RedirectResponse(
             f"/admin/departments?error={quote('The department could not be created.')}",
             status_code=303,
