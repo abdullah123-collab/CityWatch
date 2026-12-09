@@ -14,14 +14,14 @@ import secrets
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.core.security import csrf_token_is_valid
 from app.core.templates import templates
 
 # ── Routers ────────────────────────────────────────────────────────────────────
-from app.routers import citizen, staff, admin
+from app.routers import citizen, staff, admin, complaint_details
 
 logging.basicConfig(
     level=logging.DEBUG if settings.debug else logging.INFO,
@@ -46,6 +46,7 @@ app.mount("/static", StaticFiles(directory=str(_static_dir)), name="static")
 app.include_router(citizen.router)
 app.include_router(staff.router, prefix="/staff")
 app.include_router(admin.router, prefix="/admin")
+app.include_router(complaint_details.router)
 
 
 @app.middleware("http")
@@ -61,9 +62,12 @@ async def security_middleware(request: Request, call_next):
         and settings.session_cookie_name in request.cookies
         and request.url.path not in csrf_exempt_paths
     ):
-        await request.body()
-        form = await request.form()
-        if not csrf_token_is_valid(request, form.get("csrf_token")):
+        submitted_token = request.headers.get("x-csrf-token")
+        if not submitted_token:
+            await request.body()
+            form = await request.form()
+            submitted_token = form.get("csrf_token")
+        if not csrf_token_is_valid(request, submitted_token):
             return PlainTextResponse("CSRF validation failed.", status_code=403)
 
     response = await call_next(request)
@@ -104,6 +108,11 @@ def api_departments():
 # ── Global error handlers ──────────────────────────────────────────────────────
 @app.exception_handler(404)
 async def not_found(request: Request, exc):
+    if request.url.path.startswith("/api/"):
+        return JSONResponse(
+            {"detail": getattr(exc, "detail", "Not found.")},
+            status_code=404,
+        )
     return templates.TemplateResponse(
         "shared/error.html",
         {"request": request, "code": 404, "message": "Page not found."},
