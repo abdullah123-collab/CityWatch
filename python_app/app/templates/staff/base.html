@@ -28,7 +28,10 @@
           Assigned Cases
         </a>
         <a href="/staff/profile" class="nav-link {% if 'profile' in request.url.path %}active{% endif %}">
-          {{ user.full_name }}
+          {{ user.full_name or user.email or 'Staff Profile' }}
+        </a>
+        <a href="/staff/change-password" class="nav-link {% if 'change-password' in request.url.path %}active{% endif %}">
+          Change Password
         </a>
         <form method="post" action="/staff/logout" style="display:inline">
           <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">

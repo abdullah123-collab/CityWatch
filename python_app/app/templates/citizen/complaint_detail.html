@@ -79,6 +79,9 @@
     </div>
   </div>
 
+  {% set can_edit_details = true %}
+  {% include "shared/complaint_extra_details.html" %}
+
   <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px;">
     <!-- ATTACHMENTS SECTION -->
     <div class="card" style="padding: 24px; margin-bottom: 0;">

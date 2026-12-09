@@ -4,63 +4,58 @@
 {% block content %}
 <div class="container-narrow" style="padding: 50px 24px; max-width: 640px; margin: 0 auto;">
   <div class="card" style="padding: 36px;">
-    <div style="display: flex; align-items: center; gap: 20px; margin-bottom: 28px;">
-      <div style="width: 64px; height: 64px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 1.5rem;">
-        {{ user.full_name[0] | upper if user and user.full_name else 'S' }}
-      </div>
-      <div>
-        <span style="font-size: 0.85rem; font-weight: 700; color: var(--accent); text-transform: uppercase;">
-          Municipal Staff Profile
-        </span>
-        <h1 style="font-size: 1.8rem; font-weight: 800; color: var(--text-main); margin-top: 2px;">
-          {{ user.full_name }}
-        </h1>
-        <span class="badge badge-in-progress" style="margin-top: 4px;">
-          {{ user.designation or 'Field Officer' }}
-        </span>
-      </div>
+    <span style="font-size: 0.85rem; font-weight: 700; color: var(--accent); text-transform: uppercase;">Municipal Staff Profile</span>
+    <h1 style="font-size: 1.8rem; font-weight: 800; color: var(--text-main); margin: 4px 0 20px;">
+      {{ profile.full_name or 'Complete your profile' }}
+    </h1>
+
+    {% if db_error %}
+    <div class="alert alert-danger" style="margin-bottom: 20px;">{{ db_error }}</div>
+    {% endif %}
+    {% if error %}
+    <div class="alert alert-danger" style="margin-bottom: 20px;">{{ error }}</div>
+    {% endif %}
+    {% if success %}
+    <div class="alert alert-success" style="margin-bottom: 20px;">{{ success }}</div>
+    {% endif %}
+
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px;">
+      <div><span class="form-label">Department</span><p>{{ profile.dept_name or user.dept_name or 'Not available' }}</p></div>
+      <div><span class="form-label">Official Email</span><p>{{ profile.email or user.email or 'Not available' }}</p></div>
     </div>
 
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 32px;">
-      <div style="padding: 16px; background: #f8fafc; border-radius: var(--radius-sm); border: 1px solid var(--border);">
-        <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600;">Department</span>
-        <p style="font-weight: 700; margin-top: 4px; color: var(--text-main);">
-          🏢 {{ user.dept_name or 'Municipal Dept' }}
-        </p>
+    {% if db_enabled %}
+    <form method="post" action="/staff/profile">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+      <div class="form-group">
+        <label class="form-label" for="full_name">Full Name</label>
+        <input id="full_name" name="full_name" class="form-control" value="{{ profile.full_name or '' }}" maxlength="50" required />
       </div>
+      <div class="form-group">
+        <label class="form-label" for="phone">Phone Number</label>
+        <input id="phone" name="phone" type="tel" class="form-control" value="{{ profile.phone or '' }}" maxlength="11" pattern="03[0-9]{9}" />
+        <small style="color: var(--text-muted);">Optional; use 03XXXXXXXXX when provided.</small>
+      </div>
+      <div class="form-group" style="margin-bottom: 24px;">
+        <label class="form-label" for="designation">Designation</label>
+        <input id="designation" name="designation" class="form-control" value="{{ profile.designation or '' }}" maxlength="50" required />
+      </div>
+      <button type="submit" class="btn btn-primary">Save Profile</button>
+    </form>
+    {% else %}
+    <div class="alert alert-info">Profile changes are unavailable while the database is disconnected.</div>
+    {% endif %}
 
-      <div style="padding: 16px; background: #f8fafc; border-radius: var(--radius-sm); border: 1px solid var(--border);">
-        <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600;">Official Email</span>
-        <p style="font-weight: 700; margin-top: 4px; color: var(--text-main);">
-          📧 {{ user.email }}
-        </p>
-      </div>
-
-      <div style="padding: 16px; background: #f8fafc; border-radius: var(--radius-sm); border: 1px solid var(--border);">
-        <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600;">Contact Phone</span>
-        <p style="font-weight: 700; margin-top: 4px; color: var(--text-main);">
-          📞 {{ user.phone or 'Not recorded' }}
-        </p>
-      </div>
-
-      <div style="padding: 16px; background: #f8fafc; border-radius: var(--radius-sm); border: 1px solid var(--border);">
-        <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600;">Active Cases</span>
-        <p style="font-weight: 700; margin-top: 4px; color: var(--text-main);">
-          📋 {{ user.active_cases or 0 }} open assignments
-        </p>
-      </div>
+    <div style="margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border);">
+      <span class="form-label">Active Cases</span>
+      <p>{{ profile.active_cases or 0 }} open assignments</p>
     </div>
 
     <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border); padding-top: 24px;">
       <a href="/staff/dashboard" class="btn btn-outline btn-sm">
         ← Back to Dashboard
       </a>
-      <form method="post" action="/staff/logout">
-        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
-        <button type="submit" class="btn btn-outline btn-sm" style="color: var(--danger); border-color: var(--danger);">
-          Sign Out of Staff Portal
-        </button>
-      </form>
+      <a href="/staff/change-password" class="btn btn-outline btn-sm">Change Password</a>
     </div>
   </div>
 </div>

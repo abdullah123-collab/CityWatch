@@ -25,6 +25,10 @@
   </div>
   {% endif %}
 
+  {% if department_error %}
+  <div class="alert alert-danger" role="alert">⚠️ {{ department_error }}</div>
+  {% endif %}
+
   {% if error %}
   <div class="alert alert-danger">⚠️ {{ error }}</div>
   {% endif %}
@@ -41,28 +45,25 @@
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px;">
         <div class="form-group" style="margin-bottom: 0;">
           <label class="form-label">Responsible Department *</label>
-          <select id="deptSelect" name="dept_id" class="form-control" required>
+          <select id="deptSelect" name="dept_id" class="form-control" required {% if not departments %}disabled{% endif %}>
             {% for d in departments %}
             <option value="{{ d.dept_id }}" data-category="{{ d.category }}">{{ d.dept_name }} ({{ d.category }})</option>
             {% else %}
-            <option value="1" data-category="Public Works">Public Works Department</option>
-            <option value="2" data-category="Sanitation">Sanitation &amp; Waste Management</option>
-            <option value="3" data-category="Water Supply">Water Supply &amp; Sewerage</option>
-            <option value="4" data-category="Electrical">Street Lighting &amp; Electrical</option>
+            <option value="" disabled selected>Departments are currently unavailable</option>
             {% endfor %}
           </select>
         </div>
 
         <div class="form-group" style="margin-bottom: 0;">
           <label class="form-label">Category *</label>
-          <input type="text" id="categoryInput" name="category" class="form-control" placeholder="e.g. Road Repair, Streetlight" required />
+          <input type="text" id="categoryInput" name="category" class="form-control" readonly required maxlength="50" />
         </div>
       </div>
 
       <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 20px;">
         <div class="form-group" style="margin-bottom: 0;">
           <label class="form-label">Complaint Title *</label>
-          <input type="text" name="title" class="form-control" placeholder="Brief summary of the issue (e.g. Deep pothole near sector park)" required maxlength="200" />
+          <input type="text" name="title" class="form-control" placeholder="Brief summary of the issue (e.g. Deep pothole near sector park)" required maxlength="50" />
         </div>
 
         <div class="form-group" style="margin-bottom: 0;">
@@ -92,24 +93,24 @@
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px;">
         <div class="form-group" style="margin-bottom: 0;">
           <label class="form-label">Area / Locality / Street *</label>
-          <input type="text" name="area_name" class="form-control" placeholder="e.g. Sector G-8/1, Street 14" required />
+          <input type="text" name="area_name" class="form-control" placeholder="e.g. Sector G-8/1, Street 14" required maxlength="50" />
         </div>
 
         <div class="form-group" style="margin-bottom: 0;">
           <label class="form-label">City *</label>
-          <input type="text" name="city" class="form-control" placeholder="e.g. Metropolis" required />
+          <input type="text" name="city" class="form-control" placeholder="e.g. Metropolis" required maxlength="30" />
         </div>
       </div>
 
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 28px;">
         <div class="form-group" style="margin-bottom: 0;">
           <label class="form-label">District *</label>
-          <input type="text" name="district" class="form-control" placeholder="e.g. Capital District" required />
+          <input type="text" name="district" class="form-control" placeholder="e.g. Capital District" required maxlength="30" />
         </div>
 
         <div class="form-group" style="margin-bottom: 0;">
           <label class="form-label">Postal Code / Pincode *</label>
-          <input type="text" name="pincode" class="form-control" placeholder="e.g. 44000" required />
+          <input type="text" name="pincode" class="form-control" placeholder="e.g. 44000" required minlength="3" maxlength="10" />
         </div>
       </div>
 
@@ -118,21 +119,21 @@
         3. Evidence &amp; Attachments (Optional)
       </h3>
       <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 12px;">
-        Upload photos or documents supporting this complaint (max 5 files, 5MB each). Allowed: JPG, PNG, WEBP, GIF, PDF.
+        Upload photos or documents supporting this complaint (max 5 files, 5MB each). Allowed: JPG, PNG, WEBP, PDF.
       </p>
 
       <div class="evidence-dropzone" style="border: 2px dashed var(--border); border-radius: var(--radius); padding: 24px; text-align: center; background: #f8fafc; cursor: pointer; margin-bottom: 16px;" onclick="document.getElementById('fileInput').click()">
         <div style="font-size: 2rem; margin-bottom: 6px;">📁</div>
         <p style="font-weight: 600; color: var(--text-main); margin-bottom: 4px;">Click to select photos or documents</p>
         <span style="font-size: 0.8rem; color: var(--text-muted);">PNG, JPG, WEBP, or PDF (up to 5MB per file)</span>
-        <input type="file" id="fileInput" name="attachments" multiple accept=".jpg,.jpeg,.png,.webp,.gif,.pdf" style="display: none;" onchange="handleFileChange(this)" />
+        <input type="file" id="fileInput" name="attachments" multiple accept=".jpg,.jpeg,.png,.webp,.pdf" style="display: none;" onchange="handleFileChange(this)" />
       </div>
 
       <div id="filePreviewContainer" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-bottom: 24px;"></div>
 
       <div style="display: flex; justify-content: flex-end; gap: 12px; border-top: 1px solid var(--border); padding-top: 20px;">
         <a href="/dashboard" class="btn btn-outline">Cancel</a>
-        <button type="submit" class="btn btn-primary" style="padding: 12px 28px;">
+        <button type="submit" class="btn btn-primary" style="padding: 12px 28px;" {% if not departments %}disabled{% endif %}>
           Submit Complaint to Municipality
         </button>
       </div>

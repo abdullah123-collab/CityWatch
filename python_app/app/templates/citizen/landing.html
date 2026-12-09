@@ -89,7 +89,9 @@
       <h2 style="font-size:2.2rem; font-weight:800; margin-top:4px;">Responsible Departments</h2>
     </div>
 
-    {% if departments %}
+    {% if department_error %}
+    <div class="alert alert-danger" role="alert">{{ department_error }}</div>
+    {% elif departments %}
     <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:24px;">
       {% for dept in departments %}
       <div class="card" style="margin-bottom:0; padding:24px;">
@@ -110,7 +112,7 @@
       {% endfor %}
     </div>
     {% else %}
-    <p style="text-align:center; color:var(--text-muted);">Department information will be available once the database is connected.</p>
+    <p style="text-align:center; color:var(--text-muted);">No department information is currently available.</p>
     {% endif %}
   </div>
 </section>

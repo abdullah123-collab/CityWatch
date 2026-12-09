@@ -104,6 +104,9 @@
     </div>
   </div>
 
+  {% set can_edit_details = true %}
+  {% include "shared/complaint_extra_details.html" %}
+
   <!-- ASSIGNMENT SECTION -->
   <div id="assignmentSection" class="card" style="padding: 28px; margin-bottom: 24px;">
     <h3 style="font-size: 1.25rem; font-weight: 800; margin-bottom: 6px;">
@@ -113,24 +116,40 @@
       Assign or re-route this complaint to an authorized departmental officer. The officer will receive case access and citizen contact details.
     </p>
 
-    <form method="post" action="/admin/complaints/{{ complaint.complaint_id }}/assign" style="display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end;">
-      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
-      <div class="form-group" style="flex: 1 1 340px; margin-bottom: 0;">
-        <label class="form-label">Select Field Officer</label>
-        <select name="staff_id" class="form-control" required>
-          <option value="">-- Choose an inspector --</option>
-          {% for s in available_staff %}
-          <option value="{{ s.staff_id }}" {% if complaint.staff_id == s.staff_id %}selected{% endif %}>
-            {{ s.full_name }} ({{ s.designation }} — {{ s.dept_name }}, {{ s.active_cases }} active cases)
-          </option>
-          {% endfor %}
-        </select>
-      </div>
+    {% if not db_enabled %}
+    <p class="alert alert-info">
+      Complaint assignment requires a live database connection.
+    </p>
+    {% elif can_assign %}
+      {% if available_staff %}
+      <form method="post" action="/admin/complaints/{{ complaint.complaint_id }}/assign" style="display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-end;">
+        <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
+        <div class="form-group" style="flex: 1 1 340px; margin-bottom: 0;">
+          <label class="form-label">Select Field Officer</label>
+          <select name="staff_id" class="form-control" required>
+            <option value="">-- Choose an inspector --</option>
+            {% for s in available_staff %}
+            <option value="{{ s.staff_id }}" {% if complaint.staff_id == s.staff_id %}selected{% endif %}>
+              {{ s.full_name }} ({{ s.designation }} — {{ s.dept_name }}, {{ s.active_cases }} active cases)
+            </option>
+            {% endfor %}
+          </select>
+        </div>
 
-      <button type="submit" class="btn btn-primary" style="padding: 12px 24px;">
-        Assign Complaint
-      </button>
-    </form>
+        <button type="submit" class="btn btn-primary" style="padding: 12px 24px;">
+          Assign Complaint
+        </button>
+      </form>
+      {% else %}
+      <p class="alert alert-info">
+        No active staff in this department currently have assignment capacity.
+      </p>
+      {% endif %}
+    {% else %}
+    <p class="alert alert-info">
+      Only Pending or In Progress complaints can be assigned.
+    </p>
+    {% endif %}
   </div>
 
   <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px;">

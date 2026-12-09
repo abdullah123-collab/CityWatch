@@ -13,12 +13,9 @@
         Municipal Departments
       </h1>
       <p style="color: var(--text-muted); font-size: 0.92rem;">
-        Configure municipal functional divisions, complaint routing categories, and officer assignments.
+        The platform uses five fixed departments, with complaint categories derived from the selected department.
       </p>
     </div>
-    <a href="#addDeptForm" class="btn btn-primary btn-sm">
-      ＋ Add New Department
-    </a>
   </div>
 
   {% if not db_enabled %}
@@ -33,6 +30,42 @@
 
   {% if success %}
   <div class="alert alert-success" style="margin-bottom: 20px;">✅ {{ success }}</div>
+  {% endif %}
+
+  {% if department_report %}
+  <div class="card" style="padding: 24px; margin-bottom: 32px;">
+    <h2 style="font-size: 1.2rem; font-weight: 700; margin-bottom: 16px;">
+      Department Complaint Report
+    </h2>
+    <div class="table-responsive">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Department</th>
+            <th>Total</th>
+            <th>Pending</th>
+            <th>In Progress</th>
+            <th>Resolved</th>
+            <th>Rejected</th>
+            <th>Avg. Resolution Days</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for report in department_report %}
+          <tr>
+            <td><strong>{{ report.dept_name }}</strong></td>
+            <td>{{ report.complaint_count }}</td>
+            <td>{{ report.pending_count }}</td>
+            <td>{{ report.in_progress_count }}</td>
+            <td>{{ report.resolved_count }}</td>
+            <td>{{ report.rejected_count }}</td>
+            <td>{{ report.average_resolution_days if report.average_resolution_days is not none else '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
   {% endif %}
 
   <!-- DEPARTMENTS TABLE -->
@@ -83,50 +116,13 @@
     {% endif %}
   </div>
 
-  <!-- ADD DEPARTMENT FORM -->
-  <div id="addDeptForm" class="card" style="padding: 32px;">
-    <h2 style="font-size: 1.3rem; font-weight: 800; margin-bottom: 6px;">
-      Register New Municipal Department
+  <div class="card" style="padding: 24px;">
+    <h2 style="font-size: 1.1rem; font-weight: 700; margin-bottom: 8px;">
+      Fixed Complaint Categories
     </h2>
-    <p style="color: var(--text-muted); font-size: 0.88rem; margin-bottom: 24px;">
-      Adds a department entry to <code>dbo.Department</code> for citizen grievance routing and staff assignment.
+    <p style="color: var(--text-muted); font-size: 0.9rem;">
+      Electricity, Roads &amp; Infrastructure, Sanitation, Waste Management, and Water Issues. New complaint categories cannot be created from the Admin portal.
     </p>
-
-    <form method="post" action="/admin/departments">
-      <input type="hidden" name="csrf_token" value="{{ request.state.csrf_token }}">
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px;">
-        <div class="form-group" style="margin-bottom: 0;">
-          <label class="form-label">Department Name *</label>
-          <input type="text" name="dept_name" class="form-control" placeholder="e.g. Parks &amp; Recreation Department" required />
-        </div>
-
-        <div class="form-group" style="margin-bottom: 0;">
-          <label class="form-label">Service Category *</label>
-          <input type="text" name="category" class="form-control" placeholder="e.g. Parks &amp; Greenery" required />
-        </div>
-      </div>
-
-      <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 24px;">
-        <div class="form-group" style="margin-bottom: 0;">
-          <label class="form-label">Contact Email</label>
-          <input type="email" name="contact_email" class="form-control" placeholder="parks@citywatch.gov" />
-        </div>
-
-        <div class="form-group" style="margin-bottom: 0;">
-          <label class="form-label">Contact Phone</label>
-          <input type="text" name="contact_phone" class="form-control" placeholder="+1 (555) 012-4400" />
-        </div>
-
-        <div class="form-group" style="margin-bottom: 0;">
-          <label class="form-label">Head Officer / Director</label>
-          <input type="text" name="head_officer" class="form-control" placeholder="Director Name" />
-        </div>
-      </div>
-
-      <button type="submit" class="btn btn-primary" style="padding: 12px 28px;">
-        Save Department
-      </button>
-    </form>
   </div>
 
 </div>

@@ -1,0 +1,49 @@
+{% extends "staff/base.html" %}
+{% block title %}Staff Registration{% endblock %}
+
+{% block content %}
+<div class="container-narrow" style="padding: 60px 24px; max-width: 520px; margin: 0 auto;">
+  <div class="card" style="padding: 36px;">
+    <div style="text-align: center; margin-bottom: 24px;">
+      <div style="width: 52px; height: 52px; border-radius: 12px; background: var(--primary-light); color: var(--primary); display: grid; place-items: center; font-size: 1.5rem; margin: 0 auto 12px;">🏛️</div>
+      <h1 style="font-size: 1.6rem; font-weight: 800; color: var(--text-main);">Staff Registration</h1>
+      <p style="color: var(--text-muted); font-size: 0.88rem; margin-top: 4px;">Create your municipal staff account.</p>
+    </div>
+
+    {% if error %}
+    <div class="alert alert-danger" style="margin-bottom: 20px;">{{ error }}</div>
+    {% endif %}
+    {% if db_error %}
+    <div class="alert alert-info" style="margin-bottom: 20px;">{{ db_error }}</div>
+    {% endif %}
+
+    {% if departments %}
+    <form method="post" action="/staff/signup">
+      <div class="form-group">
+        <label class="form-label" for="dept_id">Department</label>
+        <select id="dept_id" name="dept_id" class="form-control" required>
+          <option value="">Select your department</option>
+          {% for department in departments %}
+          <option value="{{ department.dept_id }}">{{ department.dept_name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="email">Official Email</label>
+        <input id="email" name="email" type="email" class="form-control" maxlength="254" autocomplete="email" required />
+      </div>
+      <div class="form-group" style="margin-bottom: 24px;">
+        <label class="form-label" for="password">Password</label>
+        <input id="password" name="password" type="password" class="form-control" minlength="8" maxlength="72" autocomplete="new-password" required />
+        <small style="color: var(--text-muted);">At least 8 characters, including a letter and a number or symbol.</small>
+      </div>
+      <button type="submit" class="btn btn-primary" style="width: 100%; padding: 12px; font-weight: 700;">Create Staff Account</button>
+    </form>
+    {% endif %}
+
+    <div style="margin-top: 24px; text-align: center; font-size: 0.85rem; color: var(--text-muted);">
+      Already registered? <a href="/staff/login">Sign in</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

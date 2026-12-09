@@ -1,0 +1,142 @@
+{% if complaint %}
+<section
+  id="complaintExtraDetails"
+  class="card"
+  style="padding: 24px; margin-bottom: 24px;"
+  data-complaint-id="{{ complaint.complaint_id }}"
+  data-category="{{ complaint.category }}"
+  data-editable="{{ 'true' if can_edit_details else 'false' }}"
+  data-csrf-cookie-name="{{ csrf_cookie_name }}"
+>
+  <h3 style="font-size: 1.15rem; font-weight: 700; margin-bottom: 8px;">
+    Category-Specific Complaint Details
+  </h3>
+  <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 14px;">
+    Optional structured information for {{ complaint.category }} complaints, stored separately from the SQL complaint record.
+  </p>
+  <pre id="extraDetailsDisplay" style="white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 14px;"></pre>
+  <p id="extraDetailsMessage" role="status" style="color: var(--text-muted); font-size: 0.9rem;"></p>
+
+  {% if can_edit_details %}
+  <form id="extraDetailsForm">
+    <label for="extraDetailsInput" class="form-label">Details as JSON</label>
+    <textarea
+      id="extraDetailsInput"
+      class="form-control"
+      rows="6"
+      maxlength="16384"
+      placeholder='{"materials": "required", "reported_to": "utility provider"}'
+      style="font-family: monospace; margin-bottom: 12px;"
+    ></textarea>
+    <button id="extraDetailsSave" type="submit" class="btn btn-primary btn-sm">Save Details</button>
+    <button id="extraDetailsDelete" type="button" class="btn btn-outline btn-sm" hidden>Delete Details</button>
+  </form>
+  {% endif %}
+</section>
+
+<script>
+(() => {
+  const section = document.getElementById("complaintExtraDetails");
+  if (!section) return;
+
+  const complaintId = section.dataset.complaintId;
+  const endpoint = `/api/complaints/${encodeURIComponent(complaintId)}/details`;
+  const display = document.getElementById("extraDetailsDisplay");
+  const message = document.getElementById("extraDetailsMessage");
+  const form = document.getElementById("extraDetailsForm");
+  const deleteButton = document.getElementById("extraDetailsDelete");
+  let hasDetails = false;
+
+  function csrfToken() {
+    const cookieName = `${section.dataset.csrfCookieName}=`;
+    const cookie = document.cookie.split("; ").find((item) => item.startsWith(cookieName));
+    return cookie ? decodeURIComponent(cookie.slice(cookieName.length)) : "";
+  }
+
+  function showDocument(payload) {
+    hasDetails = true;
+    display.textContent = JSON.stringify(payload.details, null, 2);
+    if (form) {
+      document.getElementById("extraDetailsInput").value =
+        JSON.stringify(payload.details, null, 2);
+      deleteButton.hidden = false;
+      document.getElementById("extraDetailsSave").textContent = "Update Details";
+    }
+    message.textContent = "Additional details loaded.";
+  }
+
+  async function loadDetails() {
+    try {
+      const response = await fetch(endpoint, { credentials: "same-origin" });
+      if (response.status === 404) {
+        message.textContent = "No additional details have been added.";
+        return;
+      }
+      if (!response.ok) throw new Error("Additional details are currently unavailable.");
+      showDocument(await response.json());
+    } catch (error) {
+      message.textContent = error.message;
+    }
+  }
+
+  if (form) {
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const input = document.getElementById("extraDetailsInput");
+      let details;
+      try {
+        details = JSON.parse(input.value);
+        if (!details || Array.isArray(details) || typeof details !== "object") {
+          throw new Error("Enter a JSON object.");
+        }
+      } catch (error) {
+        message.textContent = error.message;
+        return;
+      }
+
+      try {
+        const response = await fetch(endpoint, {
+          method: hasDetails ? "PUT" : "POST",
+          credentials: "same-origin",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrfToken()
+          },
+          body: JSON.stringify({ category: section.dataset.category, details })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "Details could not be saved.");
+        showDocument(result);
+        message.textContent = "Additional details saved.";
+      } catch (error) {
+        message.textContent = error.message;
+      }
+    });
+
+    deleteButton.addEventListener("click", async () => {
+      try {
+        const response = await fetch(endpoint, {
+          method: "DELETE",
+          credentials: "same-origin",
+          headers: { "X-CSRF-Token": csrfToken() }
+        });
+        if (!response.ok) {
+          const result = await response.json();
+          throw new Error(result.detail || "Details could not be deleted.");
+        }
+        hasDetails = false;
+        display.textContent = "";
+        document.getElementById("extraDetailsInput").value = "";
+        deleteButton.hidden = true;
+        document.getElementById("extraDetailsSave").textContent = "Save Details";
+        message.textContent = "Additional details deleted.";
+      } catch (error) {
+        message.textContent = error.message;
+      }
+    });
+  }
+
+  loadDetails();
+})();
+</script>
+{% endif %}

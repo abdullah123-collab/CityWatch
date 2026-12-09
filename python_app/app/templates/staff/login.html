@@ -21,38 +21,20 @@
       ⚠️ {{ error }}
     </div>
     {% endif %}
+    {% if success %}
+    <div class="alert alert-success" style="margin-bottom: 20px;">{{ success }}</div>
+    {% endif %}
 
     <form method="post" action="/staff/login">
-      <!-- DEPARTMENT SELECTION -->
       <div class="form-group" style="margin-bottom: 18px;">
-        <label class="form-label" for="dept_id" style="font-weight: 600;">Assigned Department</label>
-        <select
-          id="dept_id"
-          name="dept_id"
-          class="form-control"
-          required
-        >
-          <option value="" disabled selected>— Select your department —</option>
-          {% for dept in departments %}
-          <option value="{{ dept.dept_id }}">{{ dept.dept_name }}</option>
-          {% endfor %}
-        </select>
-        {% if not db_enabled %}
-        <span style="display: block; font-size: 0.76rem; color: var(--text-muted); margin-top: 4px;">
-          Offline development mode: demo departments active.
-        </span>
-        {% endif %}
-      </div>
-
-      <!-- STAFF IDENTIFIER (ID OR EMAIL) -->
-      <div class="form-group" style="margin-bottom: 18px;">
-        <label class="form-label" for="identifier" style="font-weight: 600;">Staff ID or Official Email</label>
+        <label class="form-label" for="identifier" style="font-weight: 600;">Official Email or Staff ID</label>
         <input
           type="text"
           id="identifier"
           name="identifier"
           class="form-control"
-          placeholder="e.g. 1 or ahmed.staff@example.com"
+          placeholder="Enter your official email or Staff ID"
+          autocomplete="username"
           required
           autofocus
         />
@@ -83,19 +65,19 @@
         <span>ℹ️</span> <span>Local Demo Accounts (Offline Mock — Not in DB):</span>
       </div>
       <div style="line-height: 1.6;">
-        • <strong>Sanitation:</strong> ID <code>1</code> (or <code>ahmed.staff@example.com</code>) / <code>StaffPass123!</code><br/>
-        • <strong>Roads:</strong> ID <code>2</code> (or <code>usman.staff@example.com</code>) / <code>StaffPass123!</code><br/>
-        • <strong>Water:</strong> ID <code>3</code> (or <code>hassan.staff@example.com</code>) / <code>StaffPass123!</code><br/>
-        • <strong>Electricity:</strong> ID <code>4</code> (or <code>bilal.staff@example.com</code>) / <code>StaffPass123!</code>
+        • <strong>Staff ID 1:</strong> <code>DemoStaffOne123!</code><br/>
+        • <strong>Staff ID 2:</strong> <code>DemoStaffTwo456!</code><br/>
+        • <strong>Staff ID 3:</strong> <code>DemoStaffThree789!</code><br/>
+        • <strong>Staff ID 4:</strong> <code>DemoStaffFour012!</code>
       </div>
       <div style="font-size: 0.72rem; color: #64748b; margin-top: 6px;">
-        <em>Note: Staff members can only log in under their assigned department. Cross-department logins are blocked.</em>
+        <em>Demo credentials are offline only and are not live database accounts.</em>
       </div>
     </div>
     {% endif %}
 
     <div style="margin-top: 24px; text-align: center; font-size: 0.82rem; color: var(--text-muted); border-top: 1px solid var(--border); padding-top: 16px;">
-      <span>Need access? Contact municipal system administration.</span>
+      <span>New staff member? <a href="/staff/signup">Create a staff account</a>.</span>
       <div style="margin-top: 8px;">
         <a href="/login">Citizen Portal</a> · <a href="/admin/login">Admin Command Center</a>
       </div>

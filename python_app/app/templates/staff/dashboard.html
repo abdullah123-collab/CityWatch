@@ -26,7 +26,7 @@
         Officer Case Management
       </h1>
       <p style="color: var(--text-muted); font-size: 0.92rem;">
-        Logged in as <strong>{{ user.full_name }}</strong> ({{ user.designation or 'Field Officer' }} — {{ user.dept_name or 'Municipal Dept' }}).
+        Logged in as <strong>{{ user.full_name or 'Complete your profile' }}</strong> ({{ user.designation or 'Field Officer' }} — {{ user.dept_name or 'Municipal Dept' }}).
       </p>
     </div>
     <div style="display: flex; gap: 10px;">
