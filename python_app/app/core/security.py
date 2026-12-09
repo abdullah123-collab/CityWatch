@@ -1,10 +1,7 @@
-"""
-Session and authentication utilities for the CityWatch Python web application.
+"""Signed-cookie authentication and CSRF utilities for the CityWatch app.
 
-Sessions use itsdangerous signed cookies so no database table is needed for
-offline development.  When db_enabled is True the same token hash used by
-the Express backend (Auth_Session) will be consulted so that existing sessions
-survive the migration cutover.
+The current request lifecycle validates the signed cookie locally. The
+Auth_Session SQL lookup helper is not wired into request authentication.
 """
 from __future__ import annotations
 

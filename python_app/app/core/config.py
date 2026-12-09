@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     db_connection_timeout: int = 15
     db_request_timeout: int = 30
 
+    # ── MongoDB ────────────────────────────────────────────────────────────────
+    mongo_enabled: bool = False
+    mongo_uri: str = ""
+    mongo_database: str = "CityWatchMongoDB"
+    mongo_server_selection_timeout_ms: int = Field(default=5000, gt=0)
+
     # ── File Uploads ───────────────────────────────────────────────────────────
     upload_dir: str = ""              # defaults to project root uploads/ if empty
     max_upload_size_bytes: int = 5 * 1024 * 1024  # 5 MB

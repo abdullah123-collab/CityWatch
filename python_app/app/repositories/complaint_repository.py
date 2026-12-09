@@ -1,27 +1,28 @@
-"""
-Complaint repository for CityWatch Python application.
-
-SQL queries verified against Database/CityWatchTable.sql column names.
-"""
+"""Complaint repository for CityWatch, using Database/01_Database_Schema.sql."""
 from __future__ import annotations
 
 import logging
 from typing import Any
 
 from app.core import database as db
+from app.core.departments import DEPARTMENT_CATEGORIES
 
 logger = logging.getLogger(__name__)
 
 VALID_STATUSES = ("Pending", "In Progress", "Resolved", "Rejected")
-VALID_PRIORITIES = ("Low", "Medium", "High", "Critical")
-
-ALLOWED_TRANSITIONS: dict[str, list[str]] = {
+ALLOWED_TRANSITIONS = {
     "Pending": ["In Progress", "Rejected"],
     "In Progress": ["Resolved", "Rejected"],
     "Resolved": [],
     "Rejected": [],
 }
-
+VALID_PRIORITIES = ("Low", "Medium", "High", "Critical")
+VALID_ATTACHMENT_TYPES = {
+    "application/pdf",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+}
 
 def _write_audit(op: str, table: str, record_id: int | None, msg: str, actor: str = "System") -> None:
     action_type = "INSERT"
@@ -29,6 +30,8 @@ def _write_audit(op: str, table: str, record_id: int | None, msg: str, actor: st
         action_type = "UPDATE"
     elif op.upper() in ("DELETE", "REMOVE"):
         action_type = "DELETE"
+    elif op.upper() == "LOGIN":
+        action_type = "LOGIN"
     elif op.upper() in ("INSERT", "REGISTER", "CREATE", "PROVISION"):
         action_type = "INSERT"
     else:
@@ -37,8 +40,8 @@ def _write_audit(op: str, table: str, record_id: int | None, msg: str, actor: st
     try:
         db.execute(
             """
-            INSERT INTO dbo.Audit_Log (table_name, action_type, record_id, action_details, action_by, action_at)
-            VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            INSERT INTO dbo.Audit_Log (table_name, operation_type, record_id, action_details, action_by)
+            VALUES (?, ?, ?, ?, ?)
             """,
             (table, action_type, record_id, msg, actor),
         )
@@ -92,11 +95,23 @@ def get_complaints_for_citizen(
     return rows
 
 
+def get_complaint_access(complaint_id: int) -> dict[str, Any] | None:
+    """Return only the ownership and assignment fields needed for access checks."""
+    return db.fetchone(
+        """
+        SELECT complaint_id, citizen_id, staff_id, dept_id, category
+        FROM dbo.Complaint
+        WHERE complaint_id = ?
+        """,
+        (complaint_id,),
+    )
+
+
 def get_complaint_details(complaint_id: int, user: dict) -> dict[str, Any]:
     """
     Fetch full complaint data including location, history, attachments, and feedback.
     Enforces ownership: citizens may only see their own complaints.
-    Staff may only see complaints assigned to them; admins see all.
+    Staff may only see complaints in their own department; admins see all.
     """
     row = db.fetchone(
         """
@@ -107,7 +122,7 @@ def get_complaint_details(complaint_id: int, user: dict) -> dict[str, Any]:
             cit.email AS citizen_email, cit.phone AS citizen_phone,
             d.dept_id, d.dept_name AS department,
             s.staff_id, s.full_name AS assigned_staff,
-            l.area_name, l.city, l.district, l.pincode, l.latitude, l.longitude,
+            l.area_name, l.city, l.district, l.pincode,
             loc.location_id
         FROM dbo.Complaint AS c
         INNER JOIN dbo.Citizen AS cit ON cit.citizen_id = c.citizen_id
@@ -125,8 +140,8 @@ def get_complaint_details(complaint_id: int, user: dict) -> dict[str, Any]:
     role = user.get("role_name")
     if role == "Citizen" and row["citizen_id"] != user.get("citizen_id"):
         raise PermissionError("You do not have permission to view this complaint.")
-    if role == "Staff" and row.get("staff_id") != user.get("staff_id"):
-        raise PermissionError("This complaint is not assigned to you.")
+    if role == "Staff" and row.get("dept_id") != user.get("dept_id"):
+        raise PermissionError("This complaint is outside your department.")
 
     # History
     history = db.fetchall(
@@ -144,7 +159,7 @@ def get_complaint_details(complaint_id: int, user: dict) -> dict[str, Any]:
     # Attachments
     attachments = db.fetchall(
         """
-        SELECT attachment_id, file_name, file_path, mime_type, file_size, uploaded_at
+        SELECT attachment_id, file_name, mime_type, file_size, uploaded_at
         FROM dbo.Complaint_Attachment
         WHERE complaint_id = ?
         ORDER BY uploaded_at ASC
@@ -184,7 +199,7 @@ def create_complaint(
     category: str,
     priority: str,
     location: dict,
-    file_paths: list[dict] | None = None,
+    attachments: list[dict] | None = None,
 ) -> dict[str, Any]:
     """
     Create a complaint with Location, Complaint, optional attachments, and
@@ -194,6 +209,23 @@ def create_complaint(
     # Validate priority
     if priority not in VALID_PRIORITIES:
         raise ValueError(f"Priority must be one of: {', '.join(VALID_PRIORITIES)}.")
+    if not title.strip() or len(title) > 50:
+        raise ValueError("Complaint title must be between 1 and 50 characters.")
+    if not description.strip():
+        raise ValueError("Complaint description is required.")
+    if attachments and len(attachments) > 5:
+        raise ValueError("No more than five attachments may be submitted.")
+    for attachment in attachments or []:
+        file_data = attachment.get("file_data")
+        if (
+            not attachment.get("file_name")
+            or len(attachment["file_name"]) > 50
+            or not isinstance(file_data, bytes)
+            or not 1 <= len(file_data) <= 5 * 1024 * 1024
+            or attachment.get("file_size") != len(file_data)
+            or attachment.get("mime_type") not in VALID_ATTACHMENT_TYPES
+        ):
+            raise ValueError("Attachment metadata or content is invalid.")
 
     # Check duplicate (within 30 seconds)
     dup = db.fetchone(
@@ -201,7 +233,7 @@ def create_complaint(
         SELECT TOP 1 complaint_id
         FROM dbo.Complaint
         WHERE citizen_id = ? AND title = ?
-          AND submitted_at > DATEADD(SECOND, -30, CURRENT_TIMESTAMP)
+          AND submitted_at > DATEADD(SECOND, -30, SYSDATETIME())
         """,
         (citizen_id, title),
     )
@@ -212,20 +244,33 @@ def create_complaint(
         )
 
     with db.transaction() as cur:
+        cur.execute(
+            """
+            SELECT category
+            FROM dbo.Department
+            WHERE dept_id = ? AND is_active = 1
+            """,
+            (dept_id,),
+        )
+        department = cur.fetchone()
+        if department is None:
+            raise ValueError("Select one of the five active departments.")
+        category = department[0]
+        if category not in DEPARTMENT_CATEGORIES:
+            raise ValueError("The selected department has an invalid complaint category.")
+
         # 1. Insert Location
         cur.execute(
             """
-            INSERT INTO dbo.Location (area_name, city, district, pincode, latitude, longitude)
+            INSERT INTO dbo.Location (area_name, city, district, pincode)
             OUTPUT INSERTED.location_id
-            VALUES (?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?)
             """,
             (
-                (location.get("areaName") or location.get("area_name") or "")[:100],
-                (location.get("city") or "")[:80],
-                (location.get("district") or "")[:80],
+                (location.get("areaName") or location.get("area_name") or "").strip(),
+                (location.get("city") or "").strip(),
+                (location.get("district") or "").strip(),
                 (location.get("pincode") or "")[:10],
-                location.get("latitude"),
-                location.get("longitude"),
             ),
         )
         location_id = cur.fetchone()[0]
@@ -234,11 +279,11 @@ def create_complaint(
         cur.execute(
             """
             INSERT INTO dbo.Complaint
-              (citizen_id, dept_id, location_id, title, description, category, priority, status, submitted_at)
+              (citizen_id, dept_id, location_id, title, description, category, priority, status)
             OUTPUT INSERTED.complaint_id
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending', CURRENT_TIMESTAMP)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'Pending')
             """,
-            (citizen_id, dept_id, location_id, title[:200], description, category[:80], priority),
+            (citizen_id, dept_id, location_id, title, description, category, priority),
         )
         complaint_id = cur.fetchone()[0]
 
@@ -246,30 +291,27 @@ def create_complaint(
         cur.execute(
             """
             INSERT INTO dbo.Complaint_History
-              (complaint_id, staff_id, old_status, new_status, remarks, changed_at)
-            VALUES (?, NULL, 'New', 'Pending', 'Complaint submitted by citizen.', CURRENT_TIMESTAMP)
+              (complaint_id, staff_id, old_status, new_status, remarks)
+            VALUES (?, NULL, 'New', 'Pending', 'Complaint submitted by citizen.')
             """,
             (complaint_id,),
         )
 
         # 4. Attachments (if any)
-        if file_paths:
-            from pathlib import Path
-            for fp in file_paths:
-                stored = fp.get("stored_name") or Path(fp.get("file_path", "")).name or fp.get("file_name", "upload")
+        if attachments:
+            for attachment in attachments:
                 cur.execute(
                     """
                     INSERT INTO dbo.Complaint_Attachment
-                      (complaint_id, file_name, stored_name, file_path, file_size, mime_type, uploaded_at)
-                    VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                      (complaint_id, file_name, file_data, mime_type, file_size)
+                    VALUES (?, ?, ?, ?, ?)
                     """,
                     (
                         complaint_id,
-                        fp["file_name"],
-                        stored,
-                        fp["file_path"],
-                        fp["file_size"],
-                        fp["mime_type"],
+                        attachment["file_name"],
+                        attachment["file_data"],
+                        attachment["mime_type"],
+                        attachment["file_size"],
                     ),
                 )
 
@@ -284,17 +326,24 @@ def add_feedback(complaint_id: int, citizen_id: int, rating: int, comments: str 
     """Add citizen feedback for a resolved complaint."""
     if not (1 <= rating <= 5):
         raise ValueError("Rating must be between 1 and 5.")
+    if comments is not None and len(comments) > 1000:
+        raise ValueError("Feedback comments must be 1000 characters or fewer.")
 
     with db.transaction() as cur:
         cur.execute(
             """
-            INSERT INTO dbo.Feedback (complaint_id, citizen_id, rating, comments, submitted_at)
+            INSERT INTO dbo.Feedback (complaint_id, citizen_id, rating, comments)
             OUTPUT INSERTED.feedback_id
-            VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+            SELECT complaint_id, citizen_id, ?, ?
+            FROM dbo.Complaint WITH (UPDLOCK, HOLDLOCK)
+            WHERE complaint_id = ? AND citizen_id = ? AND status = 'Resolved'
             """,
-            (complaint_id, citizen_id, rating, comments),
+            (rating, comments, complaint_id, citizen_id),
         )
-        feedback_id = cur.fetchone()[0]
+        row = cur.fetchone()
+        if row is None:
+            raise ValueError("Feedback is only allowed on your own resolved complaint.")
+        feedback_id = row[0]
 
     return {"feedback_id": feedback_id, "rating": rating}
 
@@ -302,20 +351,58 @@ def add_feedback(complaint_id: int, citizen_id: int, rating: int, comments: str 
 def get_attachment_meta(complaint_id: int, attachment_id: int, user: dict) -> dict | None:
     role = user.get("role_name")
     citizen_id = user.get("citizen_id") if role == "Citizen" else None
-    staff_id = user.get("staff_id") if role == "Staff" else None
+    staff_id = user.get("staff_id") if role in {"Staff", "Admin"} else None
+    account_id = user.get("account_id") if role == "Admin" else None
+    dept_id = user.get("dept_id") if role == "Staff" else None
     return db.fetchone(
         """
-        SELECT a.attachment_id, a.file_name, a.file_path, a.mime_type, a.file_size
+        SELECT a.attachment_id, a.file_name, a.file_data, a.mime_type, a.file_size
         FROM dbo.Complaint_Attachment AS a
         INNER JOIN dbo.Complaint AS c ON c.complaint_id = a.complaint_id
         WHERE a.complaint_id = ? AND a.attachment_id = ?
           AND (
-              ? = 'Admin'
+              (
+                  ? = 'Admin'
+                  AND EXISTS (
+                      SELECT 1
+                      FROM dbo.Auth_Account AS admin_account
+                      WHERE admin_account.account_id = ?
+                        AND admin_account.staff_id = ?
+                        AND admin_account.account_type = 'Staff'
+                        AND admin_account.role_name = 'Admin'
+                        AND admin_account.is_active = 1
+                  )
+              )
               OR (? = 'Citizen' AND c.citizen_id = ?)
-              OR (? = 'Staff' AND c.staff_id = ?)
+              OR (
+                  ? = 'Staff'
+                  AND c.dept_id = ?
+                  AND EXISTS (
+                      SELECT 1
+                      FROM dbo.Staff AS viewer
+                      INNER JOIN dbo.Auth_Account AS account
+                          ON account.staff_id = viewer.staff_id
+                         AND account.account_type = 'Staff'
+                         AND account.role_name = 'Staff'
+                         AND account.is_active = 1
+                      WHERE viewer.staff_id = ?
+                        AND viewer.dept_id = c.dept_id
+                  )
+              )
           )
         """,
-        (complaint_id, attachment_id, role, role, citizen_id, role, staff_id),
+        (
+            complaint_id,
+            attachment_id,
+            role,
+            account_id,
+            staff_id,
+            role,
+            citizen_id,
+            role,
+            dept_id,
+            staff_id,
+        ),
     )
 
 
@@ -323,6 +410,7 @@ def get_attachment_meta(complaint_id: int, attachment_id: int, user: dict) -> di
 
 def get_assigned_complaints(
     staff_id: int,
+    dept_id: int,
     search: str | None = None,
     status: str | None = None,
     priority: str | None = None,
@@ -334,7 +422,7 @@ def get_assigned_complaints(
             c.status, c.submitted_at, c.resolved_at,
             d.dept_name AS department,
             cit.full_name AS citizen_name, cit.email AS citizen_email, cit.phone AS citizen_phone,
-            l.area_name, l.city, l.district, l.pincode, l.latitude, l.longitude,
+            l.area_name, l.city, l.district, l.pincode,
             (SELECT COUNT(*) FROM dbo.Complaint_Attachment WHERE complaint_id = c.complaint_id)
                 AS attachment_count
         FROM dbo.Complaint AS c
@@ -342,12 +430,21 @@ def get_assigned_complaints(
         INNER JOIN dbo.Citizen AS cit ON cit.citizen_id = c.citizen_id
         INNER JOIN dbo.Location AS l ON l.location_id = c.location_id
         WHERE c.staff_id = ?
+          AND c.dept_id = ?
+          AND EXISTS (
+              SELECT 1
+              FROM dbo.Staff AS viewer
+              WHERE viewer.staff_id = ?
+                AND viewer.dept_id = c.dept_id
+          )
           AND (? IS NULL OR c.title LIKE ? OR c.description LIKE ? OR cit.full_name LIKE ?)
           AND (? IS NULL OR c.status = ?)
           AND (? IS NULL OR c.priority = ?)
         ORDER BY c.submitted_at DESC
         """,
         (
+            staff_id,
+            dept_id,
             staff_id,
             f"%{search}%" if search else None,
             f"%{search}%" if search else None,
@@ -362,15 +459,16 @@ def get_assigned_complaints(
 
 
 def update_complaint_status(
-    staff_id: int,
+    staff_id: int | None,
     complaint_id: int,
     new_status: str,
     remarks: str,
-    actor_role: str = "Staff",
+    actor_name: str | None = None,
 ) -> dict:
     """
-    Update complaint status with transition validation and active_cases bookkeeping.
-    Mirrors staffService.updateComplaintStatus.
+    Update complaint status through the SQL procedure; the database trigger
+    records the status history and audit event. FastAPI must authorize the
+    caller; a missing staff_id is reserved for an authorized administrator.
     """
     if new_status not in VALID_STATUSES:
         raise ValueError(f"Invalid status '{new_status}'. Allowed: {', '.join(VALID_STATUSES)}.")
@@ -381,82 +479,26 @@ def update_complaint_status(
     if len(trimmed_remarks) > 2000:
         raise ValueError("Remarks must be 2000 characters or fewer.")
 
-    row = db.fetchone(
-        "SELECT complaint_id, status FROM dbo.Complaint WHERE complaint_id = ? AND staff_id = ?",
-        (complaint_id, staff_id),
-    )
-    if not row:
-        raise PermissionError("Complaint is not assigned to this staff member or does not exist.")
-
-    old_status = row["status"]
-    if old_status == new_status:
-        raise ValueError(f"Complaint is already \"{old_status}\". Choose a different status.")
-
-    is_closing = new_status in ("Resolved", "Rejected")
-    was_closing = old_status in ("Resolved", "Rejected")
-    is_reopen = was_closing and not is_closing
-
-    if is_reopen and actor_role != "Admin":
-        raise PermissionError(
-            f"Complaint status \"{old_status}\" is final and cannot be changed by field staff. "
-            "Ask an administrator to reopen it."
-        )
-
-    permitted = ALLOWED_TRANSITIONS.get(old_status, [])
-    if not is_reopen and new_status not in permitted:
-        raise ValueError(
-            f"Cannot change status from \"{old_status}\" to \"{new_status}\". "
-            f"Allowed next statuses: {', '.join(permitted) if permitted else 'none (final)'}."
-        )
-
     with db.transaction() as cur:
-        resolved_clause = "CURRENT_TIMESTAMP" if is_closing else "NULL"
         cur.execute(
-            f"""
-            UPDATE dbo.Complaint
-            SET status = ?, resolved_at = {resolved_clause}
-            WHERE complaint_id = ?
-            """,
-            (new_status, complaint_id),
+            "EXEC dbo.sp_UpdateComplaintStatus ?, ?, ?, ?, ?",
+            (
+                complaint_id,
+                staff_id,
+                new_status,
+                trimmed_remarks,
+                actor_name,
+            ),
         )
-
-        cur.execute(
-            """
-            INSERT INTO dbo.Complaint_History
-              (complaint_id, staff_id, old_status, new_status, remarks, changed_at)
-            VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            """,
-            (complaint_id, staff_id, old_status, new_status, trimmed_remarks),
-        )
-
-        # Adjust active_cases
-        if is_closing and not was_closing:
-            cur.execute(
-                "UPDATE dbo.Staff SET active_cases = CASE WHEN active_cases > 0 THEN active_cases - 1 ELSE 0 END "
-                "WHERE staff_id = ?",
-                (staff_id,),
-            )
-        elif not is_closing and was_closing:
-            cur.execute(
-                "UPDATE dbo.Staff SET active_cases = CASE WHEN active_cases < 5 THEN active_cases + 1 ELSE 5 END "
-                "WHERE staff_id = ?",
-                (staff_id,),
-            )
-        elif new_status == "In Progress" and old_status == "Pending":
-            cur.execute(
-                "UPDATE dbo.Staff SET active_cases = CASE WHEN active_cases < 5 THEN active_cases + 1 ELSE 5 END "
-                "WHERE staff_id = ?",
-                (staff_id,),
-            )
-
-    _write_audit("UPDATE", "Complaint", complaint_id,
-                 f"Status: {old_status} → {new_status} by staff #{staff_id}: {trimmed_remarks}")
+        row = cur.fetchone()
+        if row is None:
+            raise RuntimeError("Status procedure returned no result.")
 
     return {
-        "complaint_id": complaint_id,
-        "old_status": old_status,
-        "new_status": new_status,
-        "reopened": is_reopen,
+        "complaint_id": row[0],
+        "old_status": row[1],
+        "new_status": row[2],
+        "reopened": bool(row[3]),
     }
 
 
@@ -473,22 +515,16 @@ def get_all_complaints(
     return db.fetchall(
         f"""
         SELECT
-            c.complaint_id, c.title, c.description, c.category, c.priority,
-            c.status, c.submitted_at, c.resolved_at,
-            d.dept_id, d.dept_name AS department,
-            s.staff_id, s.full_name AS assigned_staff,
-            cit.citizen_id, cit.full_name AS citizen_name, cit.email AS citizen_email,
-            l.area_name, l.city, l.district, l.pincode
-        FROM dbo.Complaint AS c
-        INNER JOIN dbo.Department AS d ON d.dept_id = c.dept_id
-        INNER JOIN dbo.Citizen AS cit ON cit.citizen_id = c.citizen_id
-        INNER JOIN dbo.Location AS l ON l.location_id = c.location_id
-        LEFT JOIN dbo.Staff AS s ON s.staff_id = c.staff_id
-        WHERE (? IS NULL OR c.title LIKE ? OR c.description LIKE ? OR cit.full_name LIKE ?)
-          AND (? IS NULL OR d.dept_id = ?)
-          AND (? IS NULL OR c.status = ?)
-          AND (? IS NULL OR c.priority = ?)
-        ORDER BY c.submitted_at {direction}
+            complaint_id, title, description, category, priority, status,
+            submitted_at, resolved_at, dept_id, department, staff_id,
+            assigned_staff, citizen_id, citizen_name, citizen_email,
+            area_name, city, district, pincode
+        FROM dbo.vw_ComplaintDetails
+        WHERE (? IS NULL OR title LIKE ? OR description LIKE ? OR citizen_name LIKE ?)
+          AND (? IS NULL OR dept_id = ?)
+          AND (? IS NULL OR status = ?)
+          AND (? IS NULL OR priority = ?)
+        ORDER BY submitted_at {direction}
         """,
         (
             f"%{search}%" if search else None,
@@ -505,34 +541,14 @@ def get_all_complaints(
 
 
 def assign_complaint(complaint_id: int, staff_id: int, admin_name: str) -> dict:
-    """Assign a complaint to a staff member (admin action)."""
-    staff = db.fetchone(
-        "SELECT staff_id, full_name, active_cases FROM dbo.Staff WHERE staff_id = ?",
-        (staff_id,),
-    )
-    if not staff:
-        raise ValueError(f"Staff #{staff_id} does not exist.")
-
+    """Assign a complaint through SQL; status history/audit are trigger-owned."""
     with db.transaction() as cur:
         cur.execute(
-            "UPDATE dbo.Complaint SET staff_id = ?, status = 'In Progress' WHERE complaint_id = ?",
-            (staff_id, complaint_id),
+            "EXEC dbo.sp_AssignComplaint ?, ?, ?",
+            (complaint_id, staff_id, admin_name),
         )
-        cur.execute(
-            """
-            INSERT INTO dbo.Complaint_History
-              (complaint_id, staff_id, old_status, new_status, remarks, changed_at)
-            VALUES (?, ?, 'Pending', 'In Progress', ?, CURRENT_TIMESTAMP)
-            """,
-            (complaint_id, staff_id, f"Assigned to {staff['full_name']} by administrator {admin_name}."),
-        )
-        if staff["active_cases"] < 5:
-            cur.execute(
-                "UPDATE dbo.Staff SET active_cases = active_cases + 1 WHERE staff_id = ?",
-                (staff_id,),
-            )
+        row = cur.fetchone()
+        if row is None:
+            raise RuntimeError("Assignment procedure returned no result.")
 
-    _write_audit("UPDATE", "Complaint", complaint_id,
-                 f"Complaint assigned to staff #{staff_id} by {admin_name}")
-
-    return {"staff_id": staff_id, "staff_name": staff["full_name"]}
+    return {"staff_id": row[0], "staff_name": row[1]}

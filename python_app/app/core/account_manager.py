@@ -29,6 +29,8 @@ def validate_password_strength(password: str) -> None:
     """Validate password meets minimum complexity requirements."""
     if len(password) < 8:
         raise ValueError("Password must be at least 8 characters long.")
+    if len(password.encode("utf-8")) > 72:
+        raise ValueError("Password must be no more than 72 bytes.")
     if not re.search(r"[A-Za-z]", password):
         raise ValueError("Password must contain at least one letter.")
     if not re.search(r"[0-9!@#$%^&*(),.?\":{}|<>\-_]", password):
@@ -38,9 +40,22 @@ def validate_password_strength(password: str) -> None:
 def validate_email_format(email: str) -> str:
     """Validate and normalize email address."""
     clean = email.strip().lower()
-    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean):
-        raise ValueError("Invalid email format.")
+    if len(clean) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", clean):
+        raise ValueError("Enter a valid email address of 254 characters or fewer.")
     return clean
+
+
+def _validate_profile_fields(full_name: str, phone: str, designation: str) -> tuple[str, str, str]:
+    full_name = full_name.strip()
+    phone = phone.strip()
+    designation = designation.strip()
+    if not full_name or len(full_name) > 50:
+        raise ValueError("Full name must be between 1 and 50 characters.")
+    if not re.fullmatch(r"03\d{9}", phone):
+        raise ValueError("Enter a valid Pakistani mobile number in 03XXXXXXXXX format.")
+    if not designation or len(designation) > 50:
+        raise ValueError("Designation must be between 1 and 50 characters.")
+    return full_name, phone, designation
 
 
 def create_admin_account_safe(
@@ -60,14 +75,11 @@ def create_admin_account_safe(
       Raises a descriptive RuntimeError explaining the offline state and prerequisites.
       Never claims mock data was saved to SQL Server.
     """
-    full_name = full_name.strip()
-    if not full_name:
-        raise ValueError("Full name is required.")
-    email = validate_email_format(email)
-    phone = phone.strip()
-    if not phone:
-        raise ValueError("Phone number is required.")
     designation = designation.strip() or "System Administrator"
+    full_name, phone, designation = _validate_profile_fields(
+        full_name, phone, designation
+    )
+    email = validate_email_format(email)
     validate_password_strength(password)
 
     pw_hash = hash_password(password)
@@ -87,26 +99,20 @@ def create_admin_account_safe(
 
     # Database is enabled: write to real SQL Server tables
     from app.core import database as db
-    from datetime import date
 
     # Ensure a valid department ID exists
-    resolved_dept_id = dept_id
-    if not resolved_dept_id:
-        dept = db.fetchone("SELECT TOP 1 dept_id FROM dbo.Department ORDER BY dept_id")
-        if dept:
-            resolved_dept_id = dept["dept_id"]
-        else:
-            # Create a default Administration department
-            with db.transaction() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO dbo.Department (dept_name, category, contact_email, head_officer)
-                    OUTPUT INSERTED.dept_id
-                    VALUES ('Executive Administration', 'Administration', ?, ?)
-                    """,
-                    (email, full_name),
-                )
-                resolved_dept_id = cur.fetchone()[0]
+    if dept_id:
+        department = db.fetchone(
+            "SELECT dept_id FROM dbo.Department WHERE dept_id = ? AND is_active = 1",
+            (dept_id,),
+        )
+    else:
+        department = db.fetchone(
+            "SELECT TOP 1 dept_id FROM dbo.Department WHERE is_active = 1 ORDER BY dept_id"
+        )
+    if not department:
+        raise ValueError("An active approved department is required to provision an Admin account.")
+    resolved_dept_id = department["dept_id"]
 
     with db.transaction() as cur:
         # Check for existing email in Staff
@@ -117,20 +123,26 @@ def create_admin_account_safe(
         # Insert Staff row
         cur.execute(
             """
-            INSERT INTO dbo.Staff (dept_id, full_name, designation, email, phone, joined_at, active_cases)
-            OUTPUT INSERTED.staff_id
-            VALUES (?, ?, ?, ?, ?, ?, 0)
+            SET NOCOUNT ON;
+            DECLARE @NewStaff TABLE (staff_id INT NOT NULL);
+            INSERT INTO dbo.Staff (dept_id, full_name, designation, email, phone)
+            OUTPUT INSERTED.staff_id INTO @NewStaff
+            VALUES (?, ?, ?, ?, ?)
+            SELECT staff_id FROM @NewStaff
             """,
-            (resolved_dept_id, full_name, designation, email, phone, date.today().isoformat()),
+            (resolved_dept_id, full_name, designation, email, phone),
         )
         staff_id = cur.fetchone()[0]
 
         # Insert Auth_Account with Admin role
         cur.execute(
             """
+            SET NOCOUNT ON;
+            DECLARE @NewAccount TABLE (account_id INT NOT NULL);
             INSERT INTO dbo.Auth_Account (account_type, staff_id, password_hash, role_name, is_active)
-            OUTPUT INSERTED.account_id
+            OUTPUT INSERTED.account_id INTO @NewAccount
             VALUES ('Staff', ?, ?, 'Admin', 1)
+            SELECT account_id FROM @NewAccount
             """,
             (staff_id, pw_hash),
         )
@@ -139,8 +151,8 @@ def create_admin_account_safe(
     try:
         db.execute(
             """
-            INSERT INTO dbo.Audit_Log (table_name, action_type, record_id, action_details, action_by, action_at)
-            VALUES ('Auth_Account', 'INSERT', ?, ?, 'Admin', CURRENT_TIMESTAMP)
+            INSERT INTO dbo.Audit_Log (table_name, operation_type, record_id, action_details, action_by)
+            VALUES ('Auth_Account', 'INSERT', ?, ?, 'Admin')
             """,
             (account_id, f"Admin account provisioned: {email}"),
         )
@@ -167,7 +179,6 @@ def create_staff_account_safe(
     phone: str,
     designation: str,
     dept_id: int,
-    password: str,
 ) -> dict[str, Any]:
     """
     Safely create a Field Staff account.
@@ -177,15 +188,11 @@ def create_staff_account_safe(
     If database access is unavailable:
       Raises a descriptive RuntimeError explaining the offline state and prerequisites.
     """
-    full_name = full_name.strip()
-    if not full_name:
-        raise ValueError("Full name is required.")
-    email = validate_email_format(email)
-    phone = phone.strip()
-    if not phone:
-        raise ValueError("Phone number is required.")
     designation = designation.strip() or "Field Officer"
-    validate_password_strength(password)
+    full_name, phone, designation = _validate_profile_fields(
+        full_name, phone, designation
+    )
+    email = validate_email_format(email)
 
     if not settings.db_enabled:
         raise RuntimeError(
@@ -207,8 +214,6 @@ def create_staff_account_safe(
         phone=phone,
         designation=designation,
         dept_id=dept_id,
-        role_name="Staff",
-        password=password,
     )
     return {
         **created,

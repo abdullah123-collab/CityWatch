@@ -21,45 +21,58 @@ from app.core.security import verify_password
 DEMO_DEPARTMENTS: list[dict[str, Any]] = [
     {
         "dept_id": 1,
-        "dept_name": "[Demo] Sanitation Department",
-        "category": "Sanitation",
-        "contact_email": "sanitation@citywatch.demo",
-        "contact_phone": "042-111-222-01",
-        "head_officer": "Dr. Tariq Mahmood",
+        "dept_name": "Waste Management",
+        "category": "Waste Management",
+        "contact_email": "waste@citywatch.demo",
+        "contact_phone": "03000000001",
+        "head_officer": "Demo Waste Officer",
     },
     {
         "dept_id": 2,
-        "dept_name": "[Demo] Roads & Infrastructure",
-        "category": "Roads",
+        "dept_name": "Roads & Infrastructure",
+        "category": "Roads & Infrastructure",
         "contact_email": "roads@citywatch.demo",
-        "contact_phone": "042-111-222-02",
+        "contact_phone": "03000000002",
         "head_officer": "Engr. Fatima Zahra",
     },
     {
         "dept_id": 3,
-        "dept_name": "[Demo] Water Supply & Sewerage",
-        "category": "Water",
+        "dept_name": "Water Issues",
+        "category": "Water Issues",
         "contact_email": "water@citywatch.demo",
-        "contact_phone": "042-111-222-03",
+        "contact_phone": "03000000003",
         "head_officer": "Ch. Naveed Anwar",
     },
     {
         "dept_id": 4,
-        "dept_name": "[Demo] Electricity & Public Lighting",
+        "dept_name": "Electricity",
         "category": "Electricity",
         "contact_email": "electricity@citywatch.demo",
-        "contact_phone": "042-111-222-04",
+        "contact_phone": "03000000004",
         "head_officer": "Sardar Khalid Mehmood",
+    },
+    {
+        "dept_id": 5,
+        "dept_name": "Sanitation",
+        "category": "Sanitation",
+        "contact_email": "sanitation@citywatch.demo",
+        "contact_phone": "03000000005",
+        "head_officer": "Demo Sanitation Officer",
     },
 ]
 
 # ── Pre-Computed Salted Bcrypt Hashes (Cost Factor 12) ─────────────────────────
 # Generated via app.core.security.hash_password
-# Demo Passwords (for offline testing only):
-#   Staff:   StaffPass123!
+# Unique demo passwords (offline testing only):
+#   Staff IDs 1-4: DemoStaffOne123!, DemoStaffTwo456!, DemoStaffThree789!, DemoStaffFour012!
 #   Admin:   AdminPass123!
 #   Citizen: Citizen123!
-_DEMO_STAFF_HASH = "$2b$12$sWYX3F4fPbofWMG/rUzhnehWCDYPs0VCXsHfD80s6lePp3z4RDn9C"
+_DEMO_STAFF_HASHES = (
+    "$2b$12$7Q.GlMZVye9LEnJcaRSZE.f1t72j1ZBRIxOt8ezxOtB3Cqb6nIlP6",
+    "$2b$12$EyLAl2guZaQKCZoqG8iVA.hY63A9Sr0C2.BFQU8.gGG6dkTt4h6je",
+    "$2b$12$EhNPfjuSHD5by0NFKFOmRe5z6XkYVjCzWv3QniPwA2h6/ZPA9BBVe",
+    "$2b$12$s43cNyB9I3TBero7syrcc.J9W5qtTvw0cY6zmPltBs6AAtjiJ0U6y",
+)
 _DEMO_ADMIN_HASH = "$2b$12$.T1Shr2Hh955V8P8Rl3fR.oWCgnP6Ax9.uuivkcQNrPON1v0VJssG"
 _DEMO_CITIZEN_HASH = "$2b$12$QnQAdRyP2lwh/MVk0IZALO.YsXHtkBPXXZU9r7W2o/TtuxaPZ3f7K"
 
@@ -71,10 +84,10 @@ DEMO_STAFF_ACCOUNTS: list[dict[str, Any]] = [
         "full_name": "Ahmed Khan (Demo Officer)",
         "email": "ahmed.staff@example.com",
         "designation": "Senior Sanitation Inspector",
-        "dept_id": 1,
-        "dept_name": "[Demo] Sanitation Department",
+        "dept_id": 5,
+        "dept_name": "Sanitation",
         "role_name": "Staff",
-        "password_hash": _DEMO_STAFF_HASH,
+        "password_hash": _DEMO_STAFF_HASHES[0],
         "active_cases": 2,
         "is_active": True,
         "is_demo": True,
@@ -85,9 +98,9 @@ DEMO_STAFF_ACCOUNTS: list[dict[str, Any]] = [
         "email": "usman.staff@example.com",
         "designation": "Roads Maintenance Engineer",
         "dept_id": 2,
-        "dept_name": "[Demo] Roads & Infrastructure",
+        "dept_name": "Roads & Infrastructure",
         "role_name": "Staff",
-        "password_hash": _DEMO_STAFF_HASH,
+        "password_hash": _DEMO_STAFF_HASHES[1],
         "active_cases": 1,
         "is_active": True,
         "is_demo": True,
@@ -98,9 +111,9 @@ DEMO_STAFF_ACCOUNTS: list[dict[str, Any]] = [
         "email": "hassan.staff@example.com",
         "designation": "Water Systems Inspector",
         "dept_id": 3,
-        "dept_name": "[Demo] Water Supply & Sewerage",
+        "dept_name": "Water Issues",
         "role_name": "Staff",
-        "password_hash": _DEMO_STAFF_HASH,
+        "password_hash": _DEMO_STAFF_HASHES[2],
         "active_cases": 3,
         "is_active": True,
         "is_demo": True,
@@ -111,9 +124,9 @@ DEMO_STAFF_ACCOUNTS: list[dict[str, Any]] = [
         "email": "bilal.staff@example.com",
         "designation": "Lighting Supervisor",
         "dept_id": 4,
-        "dept_name": "[Demo] Electricity & Public Lighting",
+        "dept_name": "Electricity",
         "role_name": "Staff",
-        "password_hash": _DEMO_STAFF_HASH,
+        "password_hash": _DEMO_STAFF_HASHES[3],
         "active_cases": 0,
         "is_active": True,
         "is_demo": True,
@@ -128,7 +141,7 @@ DEMO_ADMIN_ACCOUNTS: list[dict[str, Any]] = [
         "email": "admin@citywatch.gov",
         "designation": "Chief Administrative Officer",
         "dept_id": 1,
-        "dept_name": "[Demo] Sanitation Department",
+        "dept_name": "Waste Management",
         "role_name": "Admin",
         "password_hash": _DEMO_ADMIN_HASH,
         "active_cases": 0,
@@ -190,14 +203,14 @@ def find_demo_citizen(email: str) -> dict[str, Any] | None:
 def authenticate_demo_staff(
     identifier: str,
     password: str,
-    dept_id: int,
+    dept_id: int | None = None,
 ) -> dict[str, Any] | None:
     """
     Authenticate demo staff member.
     Validates:
       1. Staff ID or Email exists in demo accounts.
       2. Bcrypt password hash matches.
-      3. Selected department strictly matches the staff member's assigned department.
+      3. If supplied, the department matches the staff member's assignment.
     Returns safe user dict without password hash, or None on failure.
     """
     account = find_demo_staff(identifier)
@@ -212,7 +225,7 @@ def authenticate_demo_staff(
         return None
 
     # Department validation: staff member must belong to selected department
-    if account["dept_id"] != int(dept_id):
+    if dept_id is not None and account["dept_id"] != int(dept_id):
         return None
 
     return {
